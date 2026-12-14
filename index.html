@@ -12,6 +12,7 @@
 <header>
   <h1>ELO search explorer</h1>
   <label>Source <select id="source"></select></label>
+  <button id="settings-theme">&#127912; Colors</button>
   <button id="settings">&#9881; Sources</button>
   <a href="db.html">Databases</a>
   <a id="swagger" href="#" target="_blank" rel="noopener noreferrer">IX API (Swagger) &rarr;</a>
@@ -49,6 +50,12 @@
   <div class="row"><h2 id="details-title" style="margin:0;flex:1"></h2><button id="details-close">Close</button></div>
   <div class="path" id="details-path"></div>
   <div id="details-body"></div>
+</dialog>
+
+<dialog id="theme-dialog">
+  <div class="row"><h2 style="margin:0;flex:1">Colors (light mode)</h2><button id="theme-close">Close</button></div>
+  <p class="muted">The palette changes the header, the primary buttons, the focus ring and the highlights. It is kept in this browser.</p>
+  <div id="theme-list" class="themes"></div>
 </dialog>
 
 <dialog id="sources">

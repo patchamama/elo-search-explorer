@@ -4,53 +4,165 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ELO search explorer &middot; Databases</title>
-<meta name="description" content="Where the SQL data of DocXtractor lives, and why a browser cannot query it directly.">
+<meta name="description" content="Open a web SQL client (pgAdmin, CloudBeaver, Adminer) from the browser. The DocXtractor tables stay one click away.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header>
   <h1>ELO search explorer</h1>
+  <button id="settings-theme">&#127912; Colors</button>
   <a href="index.html">&larr; Search</a>
 </header>
+<dialog id="theme-dialog">
+  <div class="row"><h2 style="margin:0;flex:1">Colors (light mode)</h2><button id="theme-close">Close</button></div>
+  <p class="muted">The palette is kept in this browser and shared with the search page.</p>
+  <div id="theme-list" class="themes"></div>
+</dialog>
 <main>
   <div class="card">
     <h2>Databases</h2>
-    <p class="muted">The DocXtractor tables live in SQL Server (and, in some installations, PostgreSQL). This page has no backend and a browser cannot open those connections: it has no TCP sockets, and neither database speaks HTTP. The SQL pages of the explorer in the stack installer need their server, and so do they here.</p>
-    <p class="muted">What works from a browser is a SQL client that is itself a web application. Point it at the same server and it opens here.</p>
+    <p class="muted">The DocXtractor tables live in SQL Server (and, in some installations, PostgreSQL). This page has no backend and a browser cannot open those connections: it has no TCP sockets, and neither database speaks HTTP.</p>
+    <p class="muted">A web SQL client brings its own server and its own page, so it does work from here. Add the ones you run &mdash; pgAdmin for PostgreSQL, CloudBeaver or Adminer for both &mdash; and the page keeps them in this browser.</p>
   </div>
+
   <div class="card">
-    <h2>Open your web SQL client</h2>
+    <h2>Web SQL clients</h2>
+    <div id="client-list"></div>
+    <form class="add" id="client-add">
+      <select name="kind" id="client-kind" aria-label="Client"></select>
+      <input name="name" placeholder="Name" aria-label="Name">
+      <input name="url" placeholder="http://localhost:8978" required aria-label="URL">
+      <button class="green">Add and open</button>
+    </form>
+    <p class="muted" id="client-note"></p>
+    <p class="muted" id="client-msg"></p>
+  </div>
+
+  <div class="card">
+    <h2>The SQL Server to point them at</h2>
     <div class="row">
-      <input id="client" type="url" placeholder="https://cloudbeaver.example:8978" style="flex:1;min-width:260px">
-      <button class="primary" id="open">Open</button>
+      <input id="sql-server" placeholder="tcp://sql.example:1433" style="flex:1;min-width:260px" aria-label="SQL Server address">
+      <button class="primary" id="save-server">Save</button>
+      <button id="copy-server">Copy</button>
     </div>
-    <p class="muted" id="msg">The URL is kept in this browser, like the sources of the search page.</p>
+    <p class="muted" id="server-msg">Kept in this browser, like the clients: it is the address you will type into the client, nothing is connected from here.</p>
   </div>
+
   <div class="card">
-    <h2>The Indexservers this browser knows</h2>
+    <h2>The servers this browser knows</h2>
     <div id="sources" class="muted">No source yet.</div>
-    <p class="muted">The Elasticsearch URLs of those sources are the iSearch indexes the search page uses; their IX URLs are the ELO installations themselves.</p>
+    <p class="muted">Their IX URLs are the ELO installations and their Elasticsearch URLs are the iSearch indexes the search page uses.</p>
   </div>
 </main>
 <script type="module">
+  import {
+    CLIENTS_KEY, PRESETS, loadClients, loadSqlServer, mergeClient, normalizeClient, presetOf, probeClient, removeClient,
+    saveClients, saveSqlServer,
+  } from './src/clients.js';
   import { loadSources } from './src/store.js';
+  import { THEMES, applyTheme, loadTheme, rememberAndApply } from './src/theme.js';
 
-  const CLIENT_KEY = 'eloSearchSqlClient';
-  const client = document.getElementById('client');
-  const msg = document.getElementById('msg');
-  try { client.value = localStorage.getItem(CLIENT_KEY) ?? ''; } catch { /* storage blocked */ }
+  const $ = (id) => document.getElementById(id);
+  const list = () => loadClients();
+  const write = (clients) => saveClients(clients, undefined);
 
-  document.getElementById('open').onclick = () => {
-    const target = client.value.trim();
-    if (!target) { msg.textContent = 'Enter the URL of your web SQL client first.'; return; }
-    try { localStorage.setItem(CLIENT_KEY, target); } catch { /* storage blocked */ }
-    window.open(target, '_blank', 'noopener');
-    msg.textContent = `Opened ${target}`;
+  function fillPresets() {
+    $('client-kind').replaceChildren(...PRESETS.map((preset) => {
+      const option = document.createElement('option');
+      option.value = preset.kind;
+      option.textContent = preset.label;
+      return option;
+    }));
+    describePreset();
+  }
+
+  function describePreset() {
+    const preset = presetOf($('client-kind').value);
+    $('client-note').textContent = preset.note;
+    $('client-add').url.placeholder = preset.url;
+  }
+
+  function renderClients() {
+    const clients = list();
+    const box = $('client-list');
+    if (!clients.length) {
+      box.textContent = 'No web SQL client yet. Add one below.';
+      return;
+    }
+    box.replaceChildren(...clients.flatMap((client) => {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.style.margin = '8px 0';
+      const name = document.createElement('b');
+      name.textContent = client.name;
+      const where = document.createElement('code');
+      where.textContent = client.url;
+      const state = document.createElement('span');
+      state.className = 'muted';
+      state.textContent = presetOf(client.kind).label;
+      const open = document.createElement('button');
+      open.className = 'primary';
+      open.textContent = 'Open';
+      open.onclick = () => window.open(client.url, '_blank', 'noopener');
+      const test = document.createElement('button');
+      test.textContent = 'Test';
+      test.onclick = async () => {
+        state.textContent = 'Checking...';
+        const verdict = await probeClient(client.url);
+        state.textContent = verdict.state === 'reachable'
+          ? `answers (${verdict.ms} ms)`
+          : `no answer: ${verdict.detail}`;
+        state.className = verdict.state === 'reachable' ? 'ok' : 'bad';
+      };
+      const remove = document.createElement('button');
+      remove.textContent = 'Remove';
+      remove.onclick = () => {
+        if (!window.confirm(`Remove "${client.name}" from this browser?`)) return;
+        write(removeClient(list(), client.id));
+        renderClients();
+      };
+      row.append(name, where, state, open, test, remove);
+      return [row];
+    }));
+  }
+
+  $('client-kind').onchange = describePreset;
+  $('client-add').onsubmit = (event) => {
+    event.preventDefault();
+    const form = event.target;
+    try {
+      const client = normalizeClient({ kind: form.kind.value, name: form.name.value, url: form.url.value });
+      write(mergeClient(list(), client));
+      form.reset();
+      describePreset();
+      $('client-msg').textContent = `Saved ${client.name}. It opens in its own tab: it is its own web application.`;
+      renderClients();
+      window.open(client.url, '_blank', 'noopener');
+    } catch (error) {
+      $('client-msg').textContent = error.message;
+    }
+  };
+
+  const server = $('sql-server');
+  server.value = loadSqlServer();
+  $('save-server').onclick = () => {
+    saveSqlServer(server.value);
+    $('server-msg').textContent = server.value.trim() ? `Saved ${server.value.trim()}.` : 'Cleared.';
+  };
+  $('copy-server').onclick = async () => {
+    const value = server.value.trim();
+    if (!value) { $('server-msg').textContent = 'Nothing to copy yet.'; return; }
+    try {
+      await navigator.clipboard.writeText(value);
+      $('server-msg').textContent = 'Address copied.';
+    } catch {
+      window.prompt('Copy the address:', value);
+    }
   };
 
   const sources = loadSources();
-  const box = document.getElementById('sources');
+  const box = $('sources');
   if (!sources.length) {
     box.textContent = 'No source yet. Add one in the search page.';
   } else {
@@ -66,6 +178,32 @@
       return line;
     }));
   }
+
+  function renderThemes() {
+    const current = loadTheme();
+    document.getElementById('theme-list').replaceChildren(...THEMES.map((theme) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'theme';
+      button.setAttribute('aria-pressed', String(theme.id === current));
+      const swatch = document.createElement('span');
+      swatch.className = 'swatch';
+      swatch.style.background = `linear-gradient(115deg, ${theme.colors.join(', ')})`;
+      const label = document.createElement('span');
+      label.textContent = theme.label;
+      button.append(swatch, label);
+      button.onclick = () => { rememberAndApply(theme.id); renderThemes(); };
+      return button;
+    }));
+  }
+
+  applyTheme(loadTheme());
+  renderThemes();
+  document.getElementById('settings-theme').onclick = () => { renderThemes(); document.getElementById('theme-dialog').showModal(); };
+  document.getElementById('theme-close').onclick = () => document.getElementById('theme-dialog').close();
+
+  fillPresets();
+  renderClients();
 </script>
 </body>
 </html>

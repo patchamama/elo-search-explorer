@@ -5,6 +5,7 @@ import {
 import { describeState, indexFields, readObject, runSearch, searchOne, testSource } from './search.js';
 import { eloBase, ixClient, webLink } from './elo.js';
 import { requestBody, runBody } from './elastic.js';
+import { THEMES, applyTheme, loadTheme, rememberAndApply } from './theme.js';
 import { esc, icon, mark, terms } from './view.js';
 import * as Samples from './samples.js';
 
@@ -372,6 +373,29 @@ for (const [hue, title, list] of EXAMPLES) {
   }
   $('examples').append(group);
 }
+
+function renderThemes() {
+  const current = loadTheme();
+  $('theme-list').replaceChildren(...THEMES.map((theme) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'theme';
+    button.setAttribute('aria-pressed', String(theme.id === current));
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.background = `linear-gradient(115deg, ${theme.colors.join(', ')})`;
+    const label = document.createElement('span');
+    label.textContent = theme.label;
+    button.append(swatch, label);
+    button.onclick = () => { rememberAndApply(theme.id); renderThemes(); };
+    return button;
+  }));
+}
+
+applyTheme(loadTheme());
+renderThemes();
+$('settings-theme').onclick = () => { renderThemes(); $('theme-dialog').showModal(); };
+$('theme-close').onclick = () => $('theme-dialog').close();
 
 fillSources();
 drawHistory();
