@@ -168,14 +168,23 @@ function drawHistory() {
 let missing = [];
 const sampleState = (html) => { $('sample-state').innerHTML = html; };
 
+// The sample files ship with the page, so they can be listed before any source exists; filing them cannot.
+function listMissing(names, note = '') {
+  const total = Samples.SAMPLES.length;
+  return `<details class="missing"><summary class="bad">${names.length} of ${total} sample files are not in the repository</summary>`
+    + `<ul>${names.map((name) => `<li>${icon(name.split('.').pop())} ${esc(name)}</li>`).join('')}</ul></details>${note}`;
+}
+
 async function checkSamples() {
-  if (!source()) { sampleState('<span class="muted">Add a source to file the sample documents.</span>'); $('add-samples').disabled = true; return; }
+  if (!source()) {
+    sampleState(listMissing(Samples.SAMPLES.map((sample) => sample.name), '<p class="muted">Add a source to file them: filing needs an Indexserver.</p>'));
+    $('add-samples').disabled = true;
+    return;
+  }
   try {
     missing = await Samples.missing(ixClient(source()));
     const total = Samples.SAMPLES.length;
-    sampleState(missing.length
-      ? `<details class="missing"><summary class="bad">${missing.length} of ${total} sample files are not in the repository</summary><ul>${missing.map((name) => `<li>${icon(name.split('.').pop())} ${esc(name)}</li>`).join('')}</ul></details>`
-      : `<span class="ok">&#10003; All ${total} sample files are in the repository.</span>`);
+    sampleState(missing.length ? listMissing(missing) : `<span class="ok">&#10003; All ${total} sample files are in the repository.</span>`);
   } catch (error) {
     sampleState(`<span class="bad">${esc(error.message)}</span>`);
     missing = [];
