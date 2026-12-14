@@ -176,20 +176,33 @@ function listMissing(names, note = '') {
 }
 
 async function checkSamples() {
-  if (!source()) {
-    sampleState(listMissing(Samples.SAMPLES.map((sample) => sample.name), '<p class="muted">Add a source to file them: filing needs an Indexserver.</p>'));
+  const total = Samples.SAMPLES.length;
+  const current = source();
+  // Without an IX endpoint there is nothing to file into: say which endpoint is missing and how to add it.
+  if (!current) {
+    sampleState(listMissing(Samples.SAMPLES.map((sample) => sample.name), '<p class="muted">Configure the IX API endpoint of a source to file them.</p>'));
+    $('sample-target').textContent = 'No IX endpoint yet.';
     $('add-samples').disabled = true;
+    $('all-samples').disabled = true;
+    $('all-samples').textContent = `Send all ${total} again`;
+    $('configure').hidden = false;
     return;
   }
+  $('configure').hidden = true;
+  $('all-samples').disabled = false;
+  $('all-samples').textContent = `Send all ${total} again`;
+  $('sample-target').textContent = `Files go to the folder "ELO Explorer samples" of ${current.name} through ${eloBase(current.url)}/rest/IXServicePortIF.`;
   try {
-    missing = await Samples.missing(ixClient(source()));
-    const total = Samples.SAMPLES.length;
-    sampleState(missing.length ? listMissing(missing) : `<span class="ok">&#10003; All ${total} sample files are in the repository.</span>`);
+    missing = await Samples.missing(ixClient(current));
+    sampleState(missing.length
+      ? listMissing(missing, `<p class="muted">${total - missing.length} of ${total} already there.</p>`)
+      : `<span class="ok">&#10003; All ${total} sample files are in the repository.</span>`);
   } catch (error) {
     sampleState(`<span class="bad">${esc(error.message)}</span>`);
     missing = [];
   }
   $('add-samples').disabled = !missing.length;
+  $('add-samples').textContent = missing.length ? `Add the missing sample files (${missing.length})` : 'Add the missing sample files';
 }
 
 async function fileAll(files) {
@@ -333,6 +346,12 @@ $('out').onclick = async (event) => {
   $('details').showModal();
 };
 $('add-samples').onclick = () => fileAll(Samples.SAMPLES.filter((sample) => missing.includes(sample.name)));
+$('all-samples').onclick = () => {
+  if (!source()) return;
+  if (!window.confirm(`File all ${Samples.SAMPLES.length} sample files into ${source().name}, even the ones that are already there?`)) return;
+  void fileAll(Samples.SAMPLES);
+};
+$('configure').onclick = () => { fillSources(); $('sources').showModal(); };
 $('pick').onclick = () => $('files').click();
 $('files').onchange = () => {
   const list = [...$('files').files].map((file) => ({ name: file.name, content: file }));

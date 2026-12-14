@@ -38,3 +38,18 @@ test('the samples are filed through the Indexserver client of the page, never th
   assert.ok(calls.some((call) => call.operation === 'checkinDocEnd'), 'the document is closed after the upload');
   assert.ok(calls.some((call) => call.operation === 'createDoc' && call.body.parentId === '42'));
 });
+
+test('once the files are filed, nothing is missing and filing is not offered again', async () => {
+  const present = new Set(Samples.SAMPLES.map((sample) => sample.name.replace(/[\u00b6\\/]/g, '-')));
+  const ix = {
+    call: async (operation, body) => {
+      if (operation !== 'checkoutSord') return {};
+      const inside = String(body.objId).split('\u00b6').filter(Boolean).slice(1);
+      if (inside.length <= 1) return { sord: { id: 99, name: 'ELO Explorer samples' } };
+      const name = inside[inside.length - 1];
+      if (!present.has(name)) throw new Error('invalid filing path (5023)');
+      return { sord: { id: 500, name } };
+    },
+  };
+  assert.deepEqual(await Samples.missing(ix), [], 'every sample is already in the repository');
+});

@@ -23,8 +23,12 @@
     <div id="sample-state" class="muted">Checking the repository&hellip;</div>
     <div class="row" style="margin-top:12px">
       <button class="green" id="add-samples" disabled>Add the missing sample files</button>
-      <button class="blue" id="pick">Upload my own files&hellip;</button><input type="file" id="files" multiple hidden>
+      <button class="green" id="all-samples" disabled>Send all 25 again</button>
+      <button class="blue" id="pick">Upload my own files&hellip;</button>
+      <button id="configure" hidden>Add the IX endpoint&hellip;</button>
+      <input type="file" id="files" multiple hidden>
     </div>
+    <p class="muted" id="sample-target"></p>
   </div>
   <div class="card">
     <h2>2 &middot; Search</h2>
