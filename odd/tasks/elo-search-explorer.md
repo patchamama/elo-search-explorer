@@ -35,3 +35,13 @@ S7. The README states what the project is, how to run it, the technology badges,
 L1 (user, verbatim): "hay una app que se llama algo así como elo search explorer y me gustaría que se cree una repo en gh con ese nombre y que también funcione en modo offline sin backend y se haga un deploy en gh de la misma, permitiendo hacer consultas a elo directamente o a urls con elastic search que se puedan agregar y que queden guardadas de forma persistente en el navegador, crea un readme moderno para este proyecto con tags de tecnologías usadas y sin emojies"
 
 L2 (evidence, from the existing explorer at `elo-stack-installer/explorer/api.js`): the ELO search is `POST {ix}/rest/IXServicePortIF/findFirstSords` with `{findInfo:{findDirect:{query, searchInSordName, searchInFulltext, searchInMemo, searchInIndex}}, max, sordZ:{bset:'-1'}}`, closed with `findClose` when the answer carries a `searchId`; the detail is `checkoutDoc` with `checkoutSord` as fallback, and the web link is `{web}/plugin/de.elo.ix.plugin.proxy/web/pages/startup.jsp?guid=(<guid>)`. The Elasticsearch search is `POST {es}/{index}/_search`.
+
+L3 (user, verbatim): "si. Revisa porque el elo search explorar no se parece al que aparece aqui, parece otra app."
+
+L4 (alignment, from `elo-stack-installer/explorer/search.html`, `view.js`, `samples.js`): the new page is now the same app as the explorer in the stack installer, with the backend replaced by browser calls. Same look (orange gradient header, rounded cards, groups of examples), same sections (test documents, search with the editable Elasticsearch request and index fields), same example queries, same source model (one ELO installation with an optional Elasticsearch URL), same history key (`eloSearchHistory`), and the same presentation helpers (`view.js`) and sample documents (`samples.js`) that the explorer already shipped, turned into ES modules. Only the parts that need a server were replaced:
+- `/api/search` → the browser sends the same `query_string` body to the cluster and reads the entries with the same `terms` filter.
+- `/api/doc?guid=` → `checkoutDoc` with `checkoutSord` as fallback, from the browser.
+- `/api/file` (preview and download) → dropped; the card offers the ELO web client and the `elodms:` link, and the README says why.
+- `/samples/ix/<method>` and `/samples/upload` → the same Indexserver operations through the page's client, including the raw-byte upload to the URL `checkinDocBegin` returns.
+- `/es/fields` → `GET {index}/_mapping`.
+- `db.html` → a page that explains the SQL limit and opens a web SQL client.

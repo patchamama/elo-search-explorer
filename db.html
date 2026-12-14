@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELO search explorer &middot; Databases</title>
+<meta name="description" content="Where the SQL data of DocXtractor lives, and why a browser cannot query it directly.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>ELO search explorer</h1>
+  <a href="index.html">&larr; Search</a>
+</header>
+<main>
+  <div class="card">
+    <h2>Databases</h2>
+    <p class="muted">The DocXtractor tables live in SQL Server (and, in some installations, PostgreSQL). This page has no backend and a browser cannot open those connections: it has no TCP sockets, and neither database speaks HTTP. The SQL pages of the explorer in the stack installer need their server, and so do they here.</p>
+    <p class="muted">What works from a browser is a SQL client that is itself a web application. Point it at the same server and it opens here.</p>
+  </div>
+  <div class="card">
+    <h2>Open your web SQL client</h2>
+    <div class="row">
+      <input id="client" type="url" placeholder="https://cloudbeaver.example:8978" style="flex:1;min-width:260px">
+      <button class="primary" id="open">Open</button>
+    </div>
+    <p class="muted" id="msg">The URL is kept in this browser, like the sources of the search page.</p>
+  </div>
+  <div class="card">
+    <h2>The Indexservers this browser knows</h2>
+    <div id="sources" class="muted">No source yet.</div>
+    <p class="muted">The Elasticsearch URLs of those sources are the iSearch indexes the search page uses; their IX URLs are the ELO installations themselves.</p>
+  </div>
+</main>
+<script type="module">
+  import { loadSources } from './src/store.js';
+
+  const CLIENT_KEY = 'eloSearchSqlClient';
+  const client = document.getElementById('client');
+  const msg = document.getElementById('msg');
+  try { client.value = localStorage.getItem(CLIENT_KEY) ?? ''; } catch { /* storage blocked */ }
+
+  document.getElementById('open').onclick = () => {
+    const target = client.value.trim();
+    if (!target) { msg.textContent = 'Enter the URL of your web SQL client first.'; return; }
+    try { localStorage.setItem(CLIENT_KEY, target); } catch { /* storage blocked */ }
+    window.open(target, '_blank', 'noopener');
+    msg.textContent = `Opened ${target}`;
+  };
+
+  const sources = loadSources();
+  const box = document.getElementById('sources');
+  if (!sources.length) {
+    box.textContent = 'No source yet. Add one in the search page.';
+  } else {
+    box.replaceChildren(...sources.map((source) => {
+      const line = document.createElement('div');
+      line.className = 'row';
+      line.style.margin = '6px 0';
+      const name = document.createElement('b');
+      name.textContent = source.name;
+      const where = document.createElement('code');
+      where.textContent = `${source.url}${source.esUrl ? ` · iSearch ${source.esUrl}` : ''}`;
+      line.append(name, where);
+      return line;
+    }));
+  }
+</script>
+</body>
+</html>

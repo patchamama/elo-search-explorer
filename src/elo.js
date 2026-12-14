@@ -92,8 +92,27 @@ export async function readElo(source, guid, fetchImpl) {
   }
   const sord = info?.sord ?? {};
   const fields = Object.fromEntries((sord.objKeys ?? []).filter((key) => key.data?.length).map((key) => [key.name, key.data.join(' | ')]));
-  return { id: sord.guid ?? id, name: sord.name ?? '', mask: sord.maskName ?? '', path: pathOf(sord), webUrl: webLink(source.url, sord.guid ?? id), fields };
+  const ext = String(info?.document?.docs?.[0]?.ext ?? '').toLowerCase();
+  return { id: sord.guid ?? id, name: sord.name ?? '', mask: sord.maskName ?? '', ext, path: pathOf(sord), webUrl: webLink(source.url, sord.guid ?? id), fields };
 }
+
+// The Indexserver hands out an upload URL for each document; the page posts the bytes there and nowhere else.
+export async function uploadTo(source, issuedUrl, blob, fetchImpl = (...args) => fetch(...args)) {
+  const base = new URL(`${eloBase(source.url)}/`);
+  const target = new URL(String(issuedUrl), base);
+  if (target.origin !== base.origin) throw new Error('Refusing to send credentials to another host');
+  const headers = { 'content-type': 'application/octet-stream' };
+  if (source.user) headers.authorization = `Basic ${basicToken(source.user, source.password)}`;
+  const response = await fetchImpl(target.href, { method: 'POST', headers, body: blob });
+  if (!response.ok) throw new Error(`Upload failed (HTTP ${response.status})`);
+  return response.text();
+}
+
+// The client the samples module uses: the same Indexserver operations, one object.
+export const ixClient = (source, fetchImpl) => ({
+  call: (operation, body) => callIx(source, operation, body, fetchImpl),
+  upload: (issuedUrl, blob) => uploadTo(source, issuedUrl, blob, fetchImpl),
+});
 
 // A read-only probe: one child of the root is enough to prove URL, credentials and CORS.
 export async function probeElo(source, fetchImpl) {

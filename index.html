@@ -1,103 +1,65 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ELO Search Explorer</title>
-  <meta name="description" content="Search an ELO Indexserver or an Elasticsearch endpoint from the browser. No backend.">
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELO search explorer</title>
+<meta name="description" content="Search an ELO Indexserver or its Elasticsearch iSearch index from the browser. No backend.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <h1>ELO Search Explorer</h1>
-      <span id="mode" class="pill" title="This page has no backend: it calls the endpoints you add.">offline-first</span>
+<header>
+  <h1>ELO search explorer</h1>
+  <label>Source <select id="source"></select></label>
+  <button id="settings">&#9881; Sources</button>
+  <a href="db.html">Databases</a>
+  <a id="swagger" href="#" target="_blank" rel="noopener noreferrer">IX API &rarr;</a>
+</header>
+<main>
+  <div class="card">
+    <h2>1 &middot; Test documents</h2>
+    <p class="muted" style="margin:0 0 12px">Filed into the folder <b>ELO Explorer samples</b> of this repository: invoices (XML plus a text copy), contracts, an order, a delivery note, an e-mail, a CSV, minutes, PDF, code, web and Office files. ELO needs a few minutes to index their content.</p>
+    <div id="sample-state" class="muted">Checking the repository&hellip;</div>
+    <div class="row" style="margin-top:12px">
+      <button class="green" id="add-samples" disabled>Add the missing sample files</button>
+      <button class="blue" id="pick">Upload my own files&hellip;</button><input type="file" id="files" multiple hidden>
     </div>
-    <p class="hint">Everything runs in this browser. Sources are kept in this browser only, and queries go to the endpoints you configure.</p>
-  </header>
+  </div>
+  <div class="card">
+    <h2>2 &middot; Search</h2>
+    <form id="form" class="row"><input id="q" placeholder="Words, &quot;a phrase&quot;, or FIELD:value (query string syntax)" autofocus><button class="primary">Search</button></form>
+    <p class="muted" id="search-hint">Searches the iSearch index of the source (names, document content and form fields). Without an Elasticsearch URL it uses the Index Server instead.</p>
+    <details id="history" hidden><summary></summary><div class="row"></div></details>
+    <div id="examples" class="groups"></div>
+  </div>
+  <details class="card" id="request-card">
+    <summary>Elasticsearch request (editable)</summary>
+    <textarea id="body" spellcheck="false"></textarea>
+    <div class="row"><button class="blue" id="run">Run this request</button><button id="fields">List index fields</button><span id="request-msg" class="muted"></span></div>
+  </details>
+  <div id="out"></div>
+</main>
 
-  <main>
-    <section class="panel" id="sources-panel">
-      <div class="panel-head">
-        <h2>Sources</h2>
-        <div class="row">
-          <button id="add-source" class="primary" type="button">Add source</button>
-          <button id="export-sources" type="button" title="Copy the sources to the clipboard, without passwords">Export</button>
-          <button id="import-sources" type="button">Import</button>
-        </div>
-      </div>
-      <div id="sources"></div>
-      <form id="source-form" hidden>
-        <div class="grid">
-          <label>Kind
-            <select id="kind">
-              <option value="elo">ELO Indexserver</option>
-              <option value="elastic">Elasticsearch</option>
-            </select>
-          </label>
-          <label>Name
-            <input id="label" placeholder="Production" required>
-          </label>
-          <label>URL
-            <input id="url" type="url" placeholder="https://elo.example:9090/ix-Repository" required>
-          </label>
-          <label class="only-elastic">Index
-            <input id="index" placeholder="repository">
-          </label>
-          <label>User
-            <input id="user" autocomplete="username">
-          </label>
-          <label>Password
-            <input id="password" type="password" autocomplete="current-password">
-          </label>
-          <label class="only-elastic">Api key
-            <input id="apiKey" placeholder="optional, instead of user and password">
-          </label>
-        </div>
-        <p class="hint" id="source-hint">A browser can only reach an endpoint that allows this origin (CORS).</p>
-        <div class="row">
-          <button class="primary" type="submit">Save</button>
-          <button id="cancel-source" type="button">Cancel</button>
-          <button id="test-source" type="button">Test</button>
-        </div>
-      </form>
-    </section>
+<dialog id="details">
+  <div class="row"><h2 id="details-title" style="margin:0;flex:1"></h2><button id="details-close">Close</button></div>
+  <div class="path" id="details-path"></div>
+  <div id="details-body"></div>
+</dialog>
 
-    <section class="panel">
-      <div class="panel-head">
-        <h2>Search</h2>
-        <span id="summary" class="hint"></span>
-      </div>
-      <form id="search-form" class="row">
-        <input id="query" placeholder="Invoice 2026, customer name, GUID..." autocomplete="off" aria-label="Query">
-        <button class="primary" type="submit">Search</button>
-        <button id="clear-results" type="button">Clear</button>
-      </form>
-      <div id="history" class="row wrap"></div>
-      <div id="results"></div>
-    </section>
-  </main>
+<dialog id="sources">
+  <div class="row"><h2 style="margin:0;flex:1">ELO sources</h2><button id="sources-close">Close</button></div>
+  <p class="muted">The sources are saved unencrypted in this browser only. Without an Elasticsearch URL the search runs through the Index Server: words and <code>elo_ext:pdf</code>, not the whole query syntax.</p>
+  <div id="source-list"></div>
+  <form class="add" id="source-add">
+    <input name="name" placeholder="Name" required><input name="url" placeholder="IX URL: http://host:9090/repository/ix" required>
+    <input name="user" placeholder="User" required><input name="password" type="password" placeholder="Password">
+    <input name="esUrl" placeholder="Elasticsearch URL (optional): https://host:9200"><input name="esUser" placeholder="Elasticsearch user (optional)">
+    <input name="esPassword" type="password" placeholder="Elasticsearch password (optional)"><button class="green">Save</button>
+  </form>
+  <div class="row" style="margin-top:10px"><button id="community">Fill in ELO Community (own account needed)</button><button id="export-sources">Export (no passwords)</button><button id="import-sources">Import</button><span id="source-msg" class="bad"></span></div>
+</dialog>
 
-  <template id="source-row">
-    <div class="source">
-      <div class="source-main">
-        <span class="dot" aria-hidden="true"></span>
-        <div>
-          <strong class="source-label"></strong>
-          <span class="source-kind pill"></span>
-          <div class="source-url hint"></div>
-          <div class="source-state hint"></div>
-        </div>
-      </div>
-      <div class="row">
-        <label class="toggle"><input type="checkbox" class="source-active"> search</label>
-        <button type="button" class="edit">Edit</button>
-        <button type="button" class="remove">Remove</button>
-      </div>
-    </div>
-  </template>
-
-  <script type="module" src="src/app.js"></script>
+<script type="module" src="src/app.js"></script>
 </body>
 </html>

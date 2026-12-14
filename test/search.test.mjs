@@ -1,57 +1,75 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeState, runSearch, searchOne, testSource } from '../src/search.js';
+import { describeState, indexFields, readObject, runSearch, searchOne, testSource } from '../src/search.js';
 
-const elo = { id: 'e1', kind: 'elo', label: 'ELO', url: 'http://elo:9090', user: 'u', password: 'p', active: true };
-const elastic = { id: 'x1', kind: 'elastic', label: 'ES', url: 'http://es:9200', index: 'repository', active: true };
+const withEs = { id: 'a', name: 'Prod', url: 'http://elo:9090/ix-Repo', user: 'u', password: 'p', esUrl: 'http://es:9200', esUser: 'elastic', esPassword: 'x', active: true };
+const ixOnly = { id: 'b', name: 'Lab', url: 'http://elo:9090/ix-Repo', user: 'u', password: 'p', esUrl: '', active: true };
 
-const fetchImpl = async (url) => {
-  if (String(url).includes('/IXServicePortIF/')) {
-    return { ok: true, status: 200, text: async () => JSON.stringify({ result: { sords: [{ guid: 'A', name: 'a.pdf', maskName: 'Beleg' }] } }) };
+const fetchImpl = async (url, init = {}) => {
+  const target = String(url);
+  const body = init.body ? JSON.parse(init.body) : {};
+  if (target.startsWith('http://es:9200/') && target.endsWith('/_search')) {
+    // The entries lookup is the one with a terms filter.
+    if (body.query?.bool) return { ok: true, status: 200, text: async () => JSON.stringify({ hits: { hits: [{ fields: { sord_guid: ['G1'], title_none: ['Invoice 2026'], sord_maskName: ['Beleg'] } }] } }) };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ took: 5, hits: { hits: [{ _id: 'c1', fields: { sord_guid: ['G1'] }, highlight: { summary_none: ['a invoice'] } }] } }) };
   }
-  if (String(url).startsWith('http://es:9200/') && String(url).includes('/_search')) {
-    return { ok: true, status: 200, text: async () => JSON.stringify({ took: 3, hits: { total: { value: 1 }, hits: [{ _id: 'b', _index: 'repository', fields: { title_none: ['B'] } }] } }) };
+  if (target === 'http://es:9200/') {
+    return { ok: true, status: 200, text: async () => JSON.stringify({ cluster_name: 'elo-cluster', version: { number: '8.13.0' } }) };
   }
-  if (String(url) === 'http://es:9200/') {
-    // The probe reads the cluster root.
-    return { ok: true, status: 200, text: async () => JSON.stringify({ cluster_name: 'es-cluster', version: { number: '8.13.0' } }) };
+  if (target.startsWith('http://elo:9090/') && target.includes('/IXServicePortIF/findFirstSords')) {
+    return { ok: true, status: 200, text: async () => JSON.stringify({ result: { sords: [{ guid: 'X1', name: 'scan.pdf', maskName: 'Beleg' }] } }) };
   }
-  // Everything else is a host that does not answer: the promise rejects, like a browser with no CORS would.
+  if (target.startsWith('http://elo:9090/') && target.includes('/IXServicePortIF/')) return { ok: true, status: 200, text: async () => JSON.stringify({ result: {} }) };
   throw new TypeError('Failed to fetch');
 };
 
+test('a source with an Elasticsearch URL searches the iSearch index and merges the entries', async () => {
+  const result = await searchOne(withEs, 'invoice', { fetchImpl });
+  assert.equal(result.state, 'ok');
+  assert.equal(result.engine, 'elasticsearch');
+  assert.equal(result.documents.length, 1);
+  assert.equal(result.documents[0].name, 'Invoice 2026');
+  assert.equal(result.documents[0].mask, 'Beleg');
+  assert.equal(result.documents[0].ext, '');
+});
+
+test('a source without one searches the Indexserver through findDirect', async () => {
+  const result = await searchOne(ixOnly, 'scan', { fetchImpl });
+  assert.equal(result.state, 'ok');
+  assert.equal(result.engine, 'indexserver');
+  assert.deepEqual(result.documents.map((document) => document.name), ['scan.pdf']);
+  assert.equal(result.documents[0].ext, 'pdf');
+});
+
 test('one source failing never hides the answer of another', async () => {
-  const broken = { ...elastic, id: 'x2', url: 'http://down:9200' };
-  const results = await runSearch([elo, elastic, broken], 'invoice', { fetchImpl });
-  assert.equal(results.length, 3);
-  assert.deepEqual(results.map((result) => result.state), ['ok', 'ok', 'unreachable']);
-  assert.equal(results[0].hits[0].name, 'a.pdf');
-  assert.equal(results[1].hits[0].title, 'B');
-  assert.match(results[2].error, /Failed to fetch/);
+  const results = await runSearch([withEs, ixOnly], 'invoice', { fetchImpl });
+  assert.deepEqual(results.map((result) => result.state), ['ok', 'ok']);
+  assert.deepEqual(results.map((result) => result.engine), ['elasticsearch', 'indexserver']);
+
+  const down = { ...ixOnly, id: 'c', url: 'http://down:9090' };
+  const mixed = await runSearch([withEs, down], 'invoice', { fetchImpl });
+  assert.deepEqual(mixed.map((result) => result.state), ['ok', 'unreachable']);
+  assert.match(mixed[1].error, /Failed to fetch/);
 });
 
-test('inactive sources are not queried at all', async () => {
-  let touched = 0;
-  const results = await runSearch([{ ...elo, active: false }, elastic], 'x', {
-    fetchImpl: async (url, init) => { touched += 1; return fetchImpl(url, init); },
-  });
-  assert.equal(results.length, 1);
-  assert.equal(touched, 1);
-});
-
-test('a refusing endpoint is reported as refused, not as unreachable', async () => {
-  const refusing = async () => ({ ok: false, status: 500, text: async () => JSON.stringify({ exception: { message: 'boom' } }) });
-  const result = await searchOne(elo, 'x', { fetchImpl: refusing });
+test('the state of a source is its own: refused and unreachable are different', async () => {
+  const refused = async () => ({ ok: false, status: 500, text: async () => JSON.stringify({ exception: { message: 'no permission' } }) });
+  const result = await searchOne(ixOnly, 'x', { fetchImpl: refused });
   assert.equal(result.state, 'refused');
-  assert.match(result.error, /boom/);
+  assert.match(result.error, /no permission/);
+  assert.equal((await testSource(withEs, { fetchImpl })).state, 'ok');
+  assert.equal((await testSource({ ...ixOnly, url: 'http://down:9090' }, { fetchImpl })).state, 'unreachable');
+  assert.equal(describeState('refused'), 'the endpoint answered with an error');
+  assert.match(describeState('unreachable'), /CORS/);
 });
 
-test('testing a source maps the verdict and its text', async () => {
-  assert.deepEqual(await testSource(elastic, { fetchImpl }), { state: 'ok', detail: 'es-cluster 8.13.0 answered', ms: 0 });
-  const down = await testSource({ ...elastic, url: 'http://down:9200' }, { fetchImpl });
-  assert.equal(down.state, 'unreachable');
-  assert.equal(describeState('refused'), 'the endpoint answered with an error');
-  assert.equal(describeState('ok'), 'answers');
-  assert.match(describeState('unreachable'), /CORS/);
-  assert.equal(describeState('unknown'), 'not checked yet');
+test('the index fields, the object detail and the state text go through the source client', async () => {
+  const names = await indexFields(withEs, { fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ repository: { mappings: { properties: { title_none: { type: 'text' } } } } }) }) });
+  assert.deepEqual(names, ['title_none (text)']);
+
+  const object = await readObject(ixOnly, 'X1', { fetchImpl: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ result: { sord: { guid: 'X1', name: 'scan.pdf', maskName: 'Beleg', objKeys: [{ name: 'DX_STATUS', data: ['Done'] }] }, document: { docs: [{ ext: 'pdf' }] } } }) }) });
+  assert.equal(object.ext, 'pdf');
+  assert.equal(object.mask, 'Beleg');
+  assert.deepEqual(object.fields, { DX_STATUS: 'Done' });
+  assert.match(object.webUrl, /\/ix-Repo\/plugin\/.*guid=\(X1\)$/);
 });

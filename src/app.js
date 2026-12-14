@@ -1,278 +1,348 @@
-// The page: render the sources, run the searches and show the answers. No framework, no build step.
+// The page of the explorer, running on this browser only: every call goes to the source the user configured.
 import {
   exportSources, loadHistory, loadSources, mergeSource, normalizeSource, pushHistory, removeSource, saveHistory, saveSources,
 } from './store.js';
-import { runSearch, testSource, describeState } from './search.js';
-import { readElo, webLink } from './elo.js';
+import { describeState, indexFields, readObject, runSearch, searchOne, testSource } from './search.js';
+import { eloBase, ixClient, webLink } from './elo.js';
+import { requestBody, runBody } from './elastic.js';
+import { esc, icon, mark, terms } from './view.js';
+import * as Samples from './samples.js';
 
-const $ = (selector) => document.querySelector(selector);
-const el = (tag, props = {}, ...children) => {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key === 'class') node.className = value;
-    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else if (value !== undefined && value !== false && value !== null) node.setAttribute(key, value);
-  }
-  // Everything that comes from an endpoint is inserted as text, never as HTML.
-  node.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false).map((child) => (child instanceof Node ? child : String(child))));
-  return node;
-};
+const $ = (id) => document.getElementById(id);
 
-const state = {
-  sources: loadSources(),
-  history: loadHistory(),
-  results: [],
-  editing: null,
-  states: new Map(),
-};
+// Same examples the explorer always had: they are the fastest way to see what an index answers.
+const EXAMPLES = [
+  ['#d9467a', 'By document type', [['PDF files', 'elo_ext:pdf'], ['XML files', 'elo_ext:xml'], ['JavaScript files', 'elo_ext:js'], ['JSON and CSS', 'elo_ext:(json OR css)'],
+    ['Web pages', 'elo_ext:html'], ['Images', 'elo_ext:(svg OR png OR jpg)'], ['Office documents', 'elo_ext:(docx OR xlsx OR pptx)'], ['PDFs about one vendor', 'Computerblitz AND elo_ext:pdf']]],
+  ['#ee7203', 'The sample documents', [['Everything about Computerblitz', 'Computerblitz'], ['Contracts and their termination', 'contract* AND terminat*'],
+    ['The notice period e-mail', '"notice period"'], ['Project Quetzal', 'Quetzal'], ['XML invoices by name', 'title_none:invoice*'], ['An IBAN in the content', 'DE02120300000000202051']]],
+  ['#3566e0', 'Words and phrases', [['Exact phrase', '"three months notice"'], ['Words close to each other', '"payment days"~5'], ['Both words required', 'Monitor AND Tastatur'],
+    ['Either word', 'invoice OR Rechnung'], ['One without the other', 'Computerblitz NOT Gutschrift'], ['More weight for one word', 'contract^3 Nimbus']]],
+  ['#1f9d6b', 'Patterns', [['Words that start with\u2026', 'Rech*'], ['One unknown letter', 'Keller OR Ke?ler'], ['Spelling mistake allowed', 'Computerblits~1'],
+    ['Regular expression (order number)', 'summary_none:/[0-9]{4}/'], ['Range of names', 'title_none:[a TO c]'], ['Has a form field', '_exists_:LINE_ACCOUNTING_NUMBER']]],
+  ['#8b4fd6', 'ELO fields (form fields need documents with that form)', [['Only document content', 'summary_none:IBAN'], ['Only names', 'title_none:contract*'], ['Documents of one form', 'sord_maskName:Beleg'],
+    ['Invoice number (code)', 'LINE_ACCOUNTING_NUMBER:CB-2026*'], ['Form field by value', 'LINE_DX_STATUS:Done'], ['Filed in the last day', 'sord_tstamp:[now-1d TO *]']]],
+];
 
-function persist() {
-  saveSources(state.sources);
-}
+const state = { sources: loadSources(), current: '', history: loadHistory(), shown: [], lastQuery: '', states: new Map() };
 
-function renderSources() {
-  const box = $('#sources');
-  box.replaceChildren();
-  if (!state.sources.length) {
-    box.append(el('p', { class: 'empty' }, 'No source yet. Add the ELO Indexserver or an Elasticsearch endpoint.'));
-    return;
-  }
-  const template = $('#source-row');
-  for (const source of state.sources) {
-    const row = template.content.firstElementChild.cloneNode(true);
-    row.querySelector('.source-label').textContent = source.label;
-    row.querySelector('.source-kind').textContent = source.kind === 'elo' ? 'ELO IX' : 'Elasticsearch';
-    row.querySelector('.source-url').textContent = source.kind === 'elastic' ? `${source.url} · ${source.index}` : source.url;
-    const verdict = state.states.get(source.id);
-    const dot = row.querySelector('.dot');
-    dot.className = `dot ${verdict ? (verdict.state === 'ok' ? 'ok' : verdict.state === 'refused' ? 'warn' : 'bad') : ''}`;
-    row.querySelector('.source-state').textContent = verdict ? `${describeState(verdict.state)}${verdict.detail ? ` · ${verdict.detail}` : ''}` : 'not checked yet';
-    const active = row.querySelector('.source-active');
-    active.checked = source.active !== false;
-    active.addEventListener('change', () => {
-      state.sources = mergeSource(state.sources, { ...source, active: active.checked });
+const source = () => state.sources.find((entry) => entry.id === state.current) || state.sources[0] || null;
+const persist = () => saveSources(state.sources);
+
+function fillSources() {
+  const box = $('source');
+  box.replaceChildren(...state.sources.map((entry) => {
+    const option = document.createElement('option');
+    option.value = entry.id;
+    option.textContent = entry.name;
+    return option;
+  }));
+  if (!state.sources.some((entry) => entry.id === state.current)) state.current = state.sources[0]?.id ?? '';
+  box.value = state.current;
+  $('source-list').replaceChildren(...state.sources.map((entry) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.margin = '6px 0';
+    const name = document.createElement('b');
+    name.textContent = entry.name;
+    const where = document.createElement('span');
+    where.className = 'muted';
+    where.textContent = `${entry.url}${entry.esUrl ? ' · Elasticsearch' : ' · Index Server'}${state.states.has(entry.id) ? ` · ${describeState(state.states.get(entry.id).state)}` : ''}`;
+    const remove = document.createElement('button');
+    remove.textContent = 'Remove';
+    remove.onclick = () => {
+      if (!window.confirm(`Remove "${entry.name}" from this browser?`)) return;
+      state.sources = removeSource(state.sources, entry.id);
       persist();
-    });
-    row.querySelector('.edit').addEventListener('click', () => openForm(source));
-    row.querySelector('.remove').addEventListener('click', () => {
-      if (!window.confirm(`Remove "${source.label}" from this browser?`)) return;
-      state.sources = removeSource(state.sources, source.id);
-      state.states.delete(source.id);
-      persist();
-      renderSources();
-    });
-    box.append(row);
-  }
+      fillSources();
+      void checkSamples();
+    };
+    row.append(name, where, remove);
+    return row;
+  }));
+  $('swagger').href = source() ? `${eloBase(source().url)}/rest/IXServicePortIF` : '#';
+  $('request-card').hidden = !source()?.esUrl;
+  if (source()?.esUrl) showRequest();
 }
 
-function formValues() {
-  return {
-    kind: $('#kind').value,
-    label: $('#label').value,
-    url: $('#url').value,
-    index: $('#index').value,
-    user: $('#user').value,
-    password: $('#password').value,
-    apiKey: $('#apiKey').value,
-  };
+// A body the page shows in the editable box, exactly what a search sends.
+function showRequest() {
+  if (!source()?.esUrl) return;
+  $('body').value = JSON.stringify(requestBody(state.lastQuery || 'Computerblitz'), null, 2);
 }
 
-function openForm(source = null) {
-  state.editing = source;
-  $('#source-form').hidden = false;
-  const values = source ?? { kind: 'elo', label: '', url: '', index: '', user: '', password: '', apiKey: '' };
-  $('#kind').value = values.kind;
-  $('#label').value = values.label;
-  $('#url').value = values.url;
-  $('#index').value = values.index ?? '';
-  $('#user').value = values.user ?? '';
-  $('#password').value = values.password ?? '';
-  $('#apiKey').value = values.apiKey ?? '';
-  toggleKindFields();
-}
-
-function toggleKindFields() {
-  const elastic = $('#kind').value === 'elastic';
-  for (const field of document.querySelectorAll('.only-elastic')) field.hidden = !elastic;
-  $('#source-hint').textContent = elastic
-    ? 'Elasticsearch must allow this origin: http.cors.enabled true, and http.cors.allow-origin for this page.'
-    : 'The Indexserver must allow this origin (CORS) and the user needs read permissions on the repository.';
-}
-
-function closeForm() {
-  state.editing = null;
-  $('#source-form').hidden = true;
-}
-
-function saveForm(event) {
-  event.preventDefault();
+async function describe(index) {
+  const item = state.shown[index];
+  if (!item) return;
+  const card = document.querySelector(`.hit[data-i="${index}"]`);
   try {
-    const source = normalizeSource(formValues(), { id: state.editing?.id });
-    state.sources = mergeSource(state.sources, source);
-    persist();
-    closeForm();
-    renderSources();
-    void checkSource(source);
+    item.object = await readObject(source(), item.guid);
+    if (!card || state.shown[index] !== item) return;
+    if (item.object.ext || /\.(\w+)$/.test(item.name)) item.ext = item.object.ext || item.ext;
+    card.querySelector('.path').textContent = item.object.path || '(repository root)';
+    card.querySelector('.mask').textContent = `Mask: ${item.object.mask || '(none)'}`;
+    card.querySelector('.ext').textContent = item.ext;
   } catch (error) {
-    $('#source-hint').textContent = error.message;
+    if (card) card.querySelector('.path').textContent = error.message;
   }
 }
 
-async function checkSource(source) {
-  const verdict = await testSource(source);
-  state.states.set(source.id, verdict);
-  renderSources();
+function factsOf(item) {
+  const get = (name) => item.fields?.[name]?.[0];
+  const lines = Object.keys(item.fields ?? {}).filter((name) => name.startsWith('LINE_') && !name.startsWith('LINE_ELO') && !name.includes('.'))
+    .map((name) => `<dt>${esc(name.slice(5))}</dt><dd>${esc(item.fields[name].join(', '))}</dd>`);
+  // The name is already the title of the card: its highlights would only repeat it.
+  const found = Object.entries(item.highlight ?? {}).filter(([name]) => !/title/.test(name)).slice(0, 2);
+  const marks = found.map(([name, values]) => `<dt>${esc(name.replace(/_(none|de|en)$/, ''))}</dt><dd>${values.slice(0, 2).map((value) => mark(value, terms(state.lastQuery))).join(' \u2026 ')}</dd>`).join('');
+  return lines.length || marks ? `<dl class="facts">${lines.join('')}${marks}</dl>` : '';
 }
 
-async function checkAll() {
-  await Promise.all(state.sources.map((source) => checkSource(source)));
-}
-
-function renderHistory() {
-  const box = $('#history');
-  box.replaceChildren();
-  if (!state.history.length) return;
-  box.append(el('span', { class: 'hint' }, 'Recent:'),
-    ...state.history.slice(0, 8).map((entry) => el('button', {
-      type: 'button',
-      class: 'ghost',
-      onclick: () => { $('#query').value = entry; void runCurrentSearch(); },
-    }, entry)));
-}
-
-function renderResults() {
-  const box = $('#results');
-  box.replaceChildren();
-  if (!state.results.length) {
-    box.append(el('p', { class: 'empty' }, 'Nothing searched yet.'));
-    return;
-  }
-  const wrapper = el('div', { class: 'results' });
-  for (const result of state.results) {
-    const block = el('div', { class: 'source-block' });
-    const head = el('header', {},
-      el('div', {}, el('strong', {}, result.source.label), ' ', el('span', { class: 'pill' }, result.source.kind === 'elo' ? 'ELO IX' : 'Elasticsearch')),
-      el('span', { class: `state ${result.state === 'ok' ? 'ok' : result.state === 'refused' ? 'warn' : 'bad'}` },
-        result.state === 'ok' ? `${result.total} hit(s) in ${result.took} ms` : describeState(result.state)));
-    block.append(head);
+function renderResults(results) {
+  const out = $('out');
+  const blocks = [];
+  for (const result of results) {
     if (result.state !== 'ok') {
-      block.append(el('div', { class: 'hit' }, el('div', { class: 'hit-meta' }, result.error)));
-    } else if (!result.hits.length) {
-      block.append(el('div', { class: 'hit' }, el('div', { class: 'hit-meta' }, 'No hit.')));
-    } else {
-      for (const hit of result.hits) block.append(renderHit(result.source, hit));
+      blocks.push(`<div class="card"><b>${esc(result.source.name)}</b>: <span class="bad">${esc(describeState(result.state))}</span><p class="muted">${esc(result.error)}</p></div>`);
+      continue;
     }
-    wrapper.append(block);
+    const start = state.shown.length;
+    state.shown.push(...result.documents.map((document) => ({ ...document })));
+    const cards = result.documents.map((document, offset) => {
+      const index = start + offset;
+      const name = mark(document.name, terms(state.lastQuery));
+      return `<article class="card hit" data-i="${index}">
+        <div class="head"><div class="icon"><span>${icon(document.ext)}</span></div>
+          <div class="title"><h3>${name}</h3><div class="path">&hellip;</div></div>
+          <span class="ext">${esc(document.ext)}</span></div>
+        <div class="meta"><span class="tag mask">Mask: ${esc(document.mask || '\u2026')}</span><span class="tag">id ${esc(document.id !== '' && document.id !== undefined ? document.id : '?')}</span><code>${esc(document.guid)}</code></div>
+        ${factsOf(document)}
+        <div class="actions">
+          <button class="primary" data-do="details">Details</button>
+          <button class="blue" data-do="web">Web Client</button>
+          <a class="btn" href="${esc(webLink(source().url, document.guid))}" target="_blank" rel="noopener noreferrer">Open</a>
+          <a class="btn" href="elodms://(${esc(document.guid)})">Java Client</a>
+        </div></article>`;
+    }).join('');
+    blocks.push(`<p class="muted">${result.source.name}: ${result.documents.length} documents in ${result.took} ms (${result.engine === 'elasticsearch' ? 'iSearch' : 'Index Server'})</p>${cards}`);
+    result.documents.forEach((_, offset) => { void describe(start + offset); });
   }
-  box.append(wrapper);
+  out.innerHTML = blocks.join('') || '<div class="card muted">Nothing found.</div>';
 }
 
-function renderHit(source, hit) {
-  if (source.kind === 'elastic') {
-    const raw = el('pre', { class: 'raw', hidden: true }, JSON.stringify(hit.fields, null, 2));
-    return el('div', { class: 'hit' },
-      el('div', { class: 'hit-title' }, hit.title || hit.id),
-      el('div', { class: 'hit-meta' }, `${hit.index || ''} · ${hit.id}${hit.score === null ? '' : ` · score ${hit.score}`}`),
-      el('div', { class: 'row' },
-        el('button', { type: 'button', class: 'ghost', onclick: () => { raw.hidden = !raw.hidden; } }, 'Raw JSON'),
-        ...(source.user || source.apiKey ? [] : [])),
-      raw);
+async function search(query) {
+  const current = source();
+  if (!current) { $('out').innerHTML = '<div class="card bad">Add a source first.</div>'; return; }
+  state.lastQuery = query;
+  $('q').value = query;
+  state.history = pushHistory(state.history, query);
+  saveHistory(state.history);
+  drawHistory();
+  showRequest();
+  $('out').innerHTML = '<div class="card muted">Searching\u2026</div>';
+  state.shown = [];
+  renderResults(await runSearch([current], query));
+}
+
+function drawHistory() {
+  const box = $('history');
+  box.hidden = !state.history.length;
+  box.querySelector('summary').textContent = `History (${state.history.length})`;
+  const list = box.querySelector('div');
+  list.replaceChildren(...state.history.map((query) => {
+    const button = document.createElement('button');
+    button.textContent = query;
+    button.onclick = () => { void search(query); };
+    return button;
+  }));
+  const clear = document.createElement('button');
+  clear.textContent = 'Clear';
+  clear.className = 'bad';
+  clear.onclick = () => { state.history = []; saveHistory(state.history); drawHistory(); };
+  list.append(clear);
+}
+
+// ---- Test documents, filed by this browser through the Indexserver
+let missing = [];
+const sampleState = (html) => { $('sample-state').innerHTML = html; };
+
+async function checkSamples() {
+  if (!source()) { sampleState('<span class="muted">Add a source to file the sample documents.</span>'); $('add-samples').disabled = true; return; }
+  try {
+    missing = await Samples.missing(ixClient(source()));
+    const total = Samples.SAMPLES.length;
+    sampleState(missing.length
+      ? `<details class="missing"><summary class="bad">${missing.length} of ${total} sample files are not in the repository</summary><ul>${missing.map((name) => `<li>${icon(name.split('.').pop())} ${esc(name)}</li>`).join('')}</ul></details>`
+      : `<span class="ok">&#10003; All ${total} sample files are in the repository.</span>`);
+  } catch (error) {
+    sampleState(`<span class="bad">${esc(error.message)}</span>`);
+    missing = [];
   }
-  const details = el('div', { hidden: true });
-  const open = async () => {
-    details.hidden = false;
-    details.replaceChildren(el('p', { class: 'hit-meta' }, 'Reading the object...'));
-    try {
-      const object = await readElo(source, hit.id);
-      details.replaceChildren(
-        el('div', { class: 'hit-meta' }, `${object.mask || 'no mask'} · ${object.path || 'no path'}`),
-        el('div', { class: 'row' },
-          el('a', { href: webLink(source.url, hit.id), target: '_blank', rel: 'noopener noreferrer' }, 'Open in ELO web client'),
-          el('code', {}, hit.id)),
-        el('pre', {}, Object.entries(object.fields).map(([name, value]) => `${name}: ${value}`).join('\n') || 'No index fields.'));
-    } catch (error) {
-      details.replaceChildren(el('p', { class: 'state bad' }, error.message));
+  $('add-samples').disabled = !missing.length;
+}
+
+async function fileAll(files) {
+  $('add-samples').disabled = $('pick').disabled = true;
+  const failed = [];
+  try {
+    const ix = ixClient(source());
+    const parent = await Samples.folder(ix);
+    for (const [index, file] of files.entries()) {
+      sampleState(`Filing ${index + 1} of ${files.length}: <b>${esc(file.name)}</b>\u2026`);
+      try {
+        await Samples.upload(ix, parent, file.name, file.content);
+      } catch (error) {
+        failed.push(`${file.name}: ${error.message}`);
+      }
     }
-  };
-  return el('div', { class: 'hit' },
-    el('div', { class: 'hit-title' }, hit.name || hit.id),
-    el('div', { class: 'hit-meta' }, `${hit.mask || 'no mask'} · ${hit.id}`),
-    el('div', { class: 'row' },
-      el('button', { type: 'button', class: 'ghost', onclick: () => { void open(); } }, 'Read object'),
-      el('a', { href: webLink(source.url, hit.id), target: '_blank', rel: 'noopener noreferrer' }, 'Web client')),
-    details);
-}
-
-async function runCurrentSearch() {
-  const query = $('#query').value.trim();
-  const summary = $('#summary');
-  if (!state.sources.length) { summary.textContent = 'Add a source first.'; return; }
-  summary.textContent = 'Searching...';
-  state.results = await runSearch(state.sources, query);
-  const ok = state.results.filter((result) => result.state === 'ok');
-  summary.textContent = `${ok.length} of ${state.results.length} source(s) answered · ${ok.reduce((sum, result) => sum + result.total, 0)} hit(s)`;
-  if (query) {
-    state.history = pushHistory(state.history, query);
-    saveHistory(state.history);
-    renderHistory();
+  } catch (error) {
+    failed.push(error.message);
   }
-  renderResults();
+  $('pick').disabled = false;
+  await checkSamples();
+  $('sample-state').innerHTML += `<div class="${failed.length ? 'bad' : 'ok'}">${failed.length ? failed.map(esc).join('<br>') : `${files.length} file(s) filed. Search results appear once ELO has indexed them.`}</div>`;
 }
 
-function exportToClipboard() {
+// ---- Wiring
+$('source').onchange = () => {
+  state.current = $('source').value;
+  $('out').innerHTML = '';
+  fillSources();
+  showRequest();
+  void checkSamples();
+};
+$('settings').onclick = () => { fillSources(); $('sources').showModal(); };
+$('sources-close').onclick = () => $('sources').close();
+$('details-close').onclick = () => $('details').close();
+$('community').onclick = () => {
+  const form = $('source-add');
+  form.name.value = 'ELO Community';
+  form.url.value = 'https://community.elo.com/community/ix';
+  form.user.focus();
+};
+$('export-sources').onclick = async () => {
   const text = exportSources(state.sources);
-  navigator.clipboard?.writeText(text).then(
-    () => { $('#summary').textContent = 'Sources copied without passwords.'; },
-    () => { window.prompt('Copy the sources:', text); });
-}
-
-async function importFromClipboard() {
+  try {
+    await navigator.clipboard.writeText(text);
+    $('source-msg').textContent = 'Sources copied without passwords.';
+  } catch {
+    window.prompt('Copy the sources:', text);
+  }
+};
+$('import-sources').onclick = () => {
   const text = window.prompt('Paste the exported sources:');
   if (!text) return;
   try {
     const parsed = JSON.parse(text);
-    if (!Array.isArray(parsed)) throw new Error('The file must hold a list of sources');
     for (const entry of parsed) {
-      const source = normalizeSource(entry);
-      state.sources = mergeSource(state.sources, source);
+      const values = normalizeSource(entry);
+      state.sources = mergeSource(state.sources, values);
     }
     persist();
-    renderSources();
-    $('#summary').textContent = `${parsed.length} source(s) imported: passwords are not in the export, type them again.`;
+    fillSources();
+    $('source-msg').textContent = `${parsed.length} source(s) imported: type their passwords again.`;
   } catch (error) {
-    $('#summary').textContent = `Import failed: ${error.message}`;
+    $('source-msg').textContent = `Import failed: ${error.message}`;
   }
+};
+$('source-add').onsubmit = async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  $('source-msg').textContent = 'Saving\u2026';
+  try {
+    const values = normalizeSource(Object.fromEntries(new FormData(form)));
+    state.sources = mergeSource(state.sources, values);
+    state.current = values.id;
+    persist();
+    const verdict = await testSource(values);
+    state.states.set(values.id, verdict);
+    form.reset();
+    $('source-msg').textContent = verdict.state === 'ok' ? 'Saved: the source answers.' : `Saved: ${describeState(verdict.state)} \u00b7 ${verdict.detail}`;
+    fillSources();
+    $('sources').close();
+    void checkSamples();
+  } catch (error) {
+    $('source-msg').textContent = error.message;
+  }
+};
+$('form').onsubmit = (event) => { event.preventDefault(); if ($('q').value.trim()) void search($('q').value.trim()); };
+$('run').onclick = async () => {
+  const current = source();
+  if (!current?.esUrl) { $('request-msg').textContent = 'This source has no Elasticsearch URL: the request box needs one.'; return; }
+  let body;
+  try {
+    body = JSON.parse($('body').value);
+  } catch (error) {
+    $('request-msg').textContent = `That is not valid JSON: ${error.message}`;
+    return;
+  }
+  $('request-msg').textContent = 'Running\u2026';
+  $('out').innerHTML = '<div class="card muted">Running the request\u2026</div>';
+  state.shown = [];
+  // The request is sent exactly as written, only to the configured cluster and index.
+  let json;
+  try {
+    json = await runBody(current, body);
+  } catch (error) {
+    $('request-msg').textContent = error.message;
+    return;
+  }
+  $('request-msg').textContent = `${json.hits?.hits?.length ?? 0} hits in ${json.took ?? '?'} ms`;
+  const documents = (json.hits?.hits ?? []).map((hit) => ({
+    guid: hit.fields?.sord_guid?.[0] ?? hit._id, name: hit.fields?.title_none?.[0] ?? hit._id, ext: hit.fields?.elo_ext?.[0] ?? '',
+    mask: hit.fields?.sord_maskName?.[0] ?? '', id: hit.fields?.elo_id?.[0] ?? '', fields: hit.fields ?? {}, highlight: hit.highlight ?? {},
+  }));
+  const start = state.shown.length;
+  state.shown.push(...documents);
+  renderResults([{ source: current, state: 'ok', documents, took: json.took ?? 0, engine: 'elasticsearch' }]);
+  documents.forEach((_, offset) => { void describe(start + offset); });
+};
+$('fields').onclick = async () => {
+  const current = source();
+  if (!current?.esUrl) { $('request-msg').textContent = 'This source has no Elasticsearch URL.'; return; }
+  $('request-msg').textContent = 'Reading the mapping\u2026';
+  try {
+    const names = await indexFields(current);
+    $('out').innerHTML = `<div class="card"><pre>${esc(names.join('\n'))}</pre></div>`;
+    $('request-msg').textContent = `${names.length} fields`;
+  } catch (error) {
+    $('request-msg').textContent = error.message;
+  }
+};
+$('out').onclick = async (event) => {
+  const action = event.target.closest('[data-do]')?.dataset.do;
+  const card = event.target.closest('.hit');
+  const item = card ? state.shown[card.dataset.i] : null;
+  if (action !== 'details' || !item) return;
+  const object = item.object ?? await readObject(source(), item.guid).catch((error) => ({ error: error.message }));
+  $('details-title').textContent = item.name;
+  $('details-path').textContent = object.error ? object.error : object.path || '(repository root)';
+  const rows = object.error ? '' : Object.entries(object.fields ?? {}).map(([name, value]) => `${name}: ${value}`).join('\n') || 'No index fields.';
+  $('details-body').innerHTML = object.error ? '' : `<dl class="facts"><dt>Mask</dt><dd>${esc(object.mask || '(none)')}</dd><dt>GUID</dt><dd>${esc(object.id)}</dd></dl><pre>${esc(rows)}</pre>`;
+  $('details').showModal();
+};
+$('add-samples').onclick = () => fileAll(Samples.SAMPLES.filter((sample) => missing.includes(sample.name)));
+$('pick').onclick = () => $('files').click();
+$('files').onchange = () => {
+  const list = [...$('files').files].map((file) => ({ name: file.name, content: file }));
+  $('files').value = '';
+  if (list.length) void fileAll(list);
+};
+
+for (const [hue, title, list] of EXAMPLES) {
+  const group = document.createElement('details');   // folded until opened
+  group.className = 'group';
+  group.style.setProperty('--hue', hue);
+  group.innerHTML = `<summary>${esc(title)} <span>(${list.length})</span></summary>`;
+  for (const [label, query] of list) {
+    const button = document.createElement('button');
+    button.innerHTML = `${esc(label)}<code>${esc(query)}</code>`;
+    button.onclick = () => { void search(query); $('out').scrollIntoView({ behavior: 'smooth' }); };
+    group.append(button);
+  }
+  $('examples').append(group);
 }
 
-function wire() {
-  $('#add-source').addEventListener('click', () => openForm());
-  $('#cancel-source').addEventListener('click', closeForm);
-  $('#source-form').addEventListener('submit', saveForm);
-  $('#kind').addEventListener('change', toggleKindFields);
-  $('#test-source').addEventListener('click', async () => {
-    try {
-      const source = normalizeSource(formValues(), { id: state.editing?.id });
-      $('#source-hint').textContent = 'Testing...';
-      const verdict = await testSource(source);
-      state.states.set(source.id, verdict);
-      $('#source-hint').textContent = `${describeState(verdict.state)}${verdict.detail ? ` · ${verdict.detail}` : ''}`;
-      renderSources();
-    } catch (error) {
-      $('#source-hint').textContent = error.message;
-    }
-  });
-  $('#search-form').addEventListener('submit', (event) => { event.preventDefault(); void runCurrentSearch(); });
-  $('#clear-results').addEventListener('click', () => {
-    state.results = [];
-    $('#summary').textContent = '';
-    renderResults();
-  });
-  $('#export-sources').addEventListener('click', exportToClipboard);
-  $('#import-sources').addEventListener('click', () => { void importFromClipboard(); });
-}
-
-wire();
-renderSources();
-renderHistory();
-renderResults();
-if (state.sources.length) void checkAll();
+fillSources();
+drawHistory();
+showRequest();
+void checkSamples();

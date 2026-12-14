@@ -15,11 +15,17 @@ Search an ELO Indexserver or an Elasticsearch cluster straight from the browser.
 
 ## What it does
 
-- **Two kinds of source.** An ELO Indexserver (URL, user, password) or an Elasticsearch endpoint (URL, index, user/password or an API key). Add as many as you want and tick which ones a search should use.
-- **Search ELO directly.** The page calls `findFirstSords` with `findDirect` (name, full text, memo and index), shows name, mask and GUID, and reads a hit with `checkoutDoc`, falling back to `checkoutSord`, to show its mask, path and index fields. Every hit links to the ELO web client.
-- **Search Elasticsearch directly.** The page posts to `{url}/{index}/_search` with a `multi_match` over every field, and shows the hits with their score, index and raw JSON.
-- **Per-source state.** Each source says whether it answers, whether the endpoint answered with an error (and which), or whether nothing answered at all (network or CORS). One source failing never hides the results of another.
-- **It remembers.** Sources, the selected ones and the recent queries are kept in this browser (`localStorage`). The export copies the sources without passwords, so the file can travel.
+It is the same page as the explorer that ships with the ELO stack installer, with the backend replaced by calls this browser makes itself.
+
+- **One source per ELO installation.** An Indexserver URL with its user and password, and optionally the Elasticsearch URL of its iSearch index with its own credentials. Add as many installations as you need and pick the one in the header.
+- **Search through iSearch.** With an Elasticsearch URL the page sends the same `query_string` request the explorer sent (`stored_fields`, highlights), then reads the entries of the hits with one `terms` filter on `sord_guid` and shows one card per document with its name, highlights, form fields and mask.
+- **Search through the Indexserver.** Without an Elasticsearch URL the page calls `findFirstSords` with `findDirect` (name, full text, memo and index): words and `elo_ext:pdf`, not the whole query syntax.
+- **Everything the page shows, it reads itself.** The details of a card come from `checkoutDoc`, falling back to `checkoutSord`: mask, path, index fields and the link to the ELO web client.
+- **Editable request and index fields.** The Elasticsearch body is shown and can be edited and run as written; **List index fields** reads the mapping and prints `field (type)`.
+- **The same examples.** Document types, the sample documents, phrases, patterns and ELO fields, folded in groups.
+- **Test documents.** The sample files are filed into `ELO Explorer samples` through the Indexserver (`createSord`, `createDoc`, `checkinDocBegin`, upload, `checkinDocEnd`), and the page says which ones are missing. Own files can be filed the same way.
+- **Per-source state.** Answers, refused (with the endpoint's message) or unreachable (network or CORS). One source failing never hides another.
+- **It remembers.** Sources and the recent queries are kept in this browser (`localStorage`, the same `eloSearchHistory` key the explorer used). The export copies the sources without passwords.
 
 ## Quick start
 
@@ -56,11 +62,11 @@ The status of each source tells the two failure modes apart: `no answer: network
 - **Export** copies the sources without passwords or API keys. Imported sources have to be given their password again.
 - The page never writes to ELO or to Elasticsearch: every call it makes is a read.
 
-## What it does not do
+## What it does not do (and the explorer with a backend does)
 
-- It does not connect to SQL Server or PostgreSQL: a browser has no TCP sockets, and neither database speaks HTTP.
-- It does not preview document contents. It shows metadata, index fields and the link to the ELO web client.
-- It does not keep a server-side session or share sources between browsers or people: the source list lives in each browser.
+- **No document preview or download.** The explorer serves the file through its backend (`/api/file`). Here the card offers the ELO web client and the `elodms:` link instead.
+- **No SQL page.** `db.html` explains why and opens a web SQL client, because a browser cannot speak TDS or the PostgreSQL protocol.
+- **No server-side session.** The sources live in each browser: nobody shares them, and nothing is kept on a server.
 
 ## Development
 
@@ -77,7 +83,10 @@ npm start            # static server for the same files GitHub Pages publishes
 | `src/elastic.js` | Elasticsearch client: `_search`, hits, cluster probe |
 | `src/search.js` | runs one query against every active source, one verdict each |
 | `src/app.js` | rendering and wiring |
-| `test/` | unit tests for the clients and the store, with a stubbed `fetch` |
+| `src/view.js` | presentation helpers the explorer already had: escaping, highlight terms, marks, icons, syntax colours |
+| `src/samples.js` | the sample documents and their filing through the Indexserver |
+| `db.html` | the Databases page: why SQL needs a backend, and a link to your web SQL client |
+| `test/` | unit tests for the clients, the store and the samples, with a stubbed `fetch` |
 | `.github/workflows/pages.yml` | tests, then publishes the static files to GitHub Pages |
 
-Deployment is a copy: the workflow runs the tests and publishes `index.html`, `styles.css` and `src/`. There is nothing to build, so there is nothing that can drift between the repository and the live page.
+Deployment is a copy: the workflow runs the tests and publishes `index.html`, `db.html`, `styles.css` and `src/`. There is nothing to build, so there is nothing that can drift between the repository and the live page.
