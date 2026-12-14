@@ -5,7 +5,7 @@ import {
 import { describeState, indexFields, readObject, runSearch, searchOne, testSource } from './search.js';
 import { eloBase, ixClient, webLink } from './elo.js';
 import { requestBody, runBody } from './elastic.js';
-import { THEMES, applyTheme, loadTheme, rememberAndApply } from './theme.js';
+import { MODES, THEMES, applyMode, applyTheme, loadMode, loadTheme, rememberAndApply, rememberModeAndApply } from './theme.js';
 import { kindOf, mediaQuery, mediaSource, playable } from './media.js';
 import { esc, icon, mark, terms } from './view.js';
 import * as Samples from './samples.js';
@@ -448,9 +448,23 @@ function renderThemes() {
   }));
 }
 
+function renderModes() {
+  const current = loadMode();
+  $('mode-list').replaceChildren(...MODES.map((mode) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = mode.label;
+    button.setAttribute('aria-pressed', String(mode.id === current));
+    button.onclick = () => { rememberModeAndApply(mode.id); renderModes(); };
+    return button;
+  }));
+}
+
 applyTheme(loadTheme());
+applyMode(loadMode());
 renderThemes();
-$('settings-theme').onclick = () => { renderThemes(); $('theme-dialog').showModal(); };
+renderModes();
+$('settings-theme').onclick = () => { renderThemes(); renderModes(); $('theme-dialog').showModal(); };
 $('theme-close').onclick = () => $('theme-dialog').close();
 
 fillSources();

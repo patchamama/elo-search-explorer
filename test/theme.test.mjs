@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_THEME, THEMES, THEME_KEY, applyTheme, loadTheme, rememberAndApply, saveTheme, themeOrDefault } from '../src/theme.js';
+import {
+  DEFAULT_MODE, DEFAULT_THEME, MODES, MODE_KEY, THEMES, THEME_KEY, applyMode, applyTheme, loadMode, loadTheme, rememberAndApply,
+  rememberModeAndApply, saveMode, saveTheme, themeOrDefault,
+} from '../src/theme.js';
 
 const fakeStorage = () => {
   const map = new Map();
@@ -45,4 +48,36 @@ test('applying a palette writes the three variables the stylesheet reads', () =>
   rememberAndApply('violet', storage);
   assert.equal(loadTheme(storage), 'violet');
   assert.equal(applyTheme(undefined, root).id, DEFAULT_THEME, 'no root and no choice is not an error');
+});
+
+test('the page can be pinned to light or dark, or follow the system', () => {
+  assert.deepEqual(MODES.map((mode) => mode.id), ['auto', 'light', 'dark']);
+  const root = {
+    attributes: new Map(),
+    setAttribute(name, value) { this.attributes.set(name, value); },
+    removeAttribute(name) { this.attributes.delete(name); },
+  };
+  assert.equal(applyMode('dark', root), 'dark');
+  assert.equal(root.attributes.get('data-mode'), 'dark');
+  assert.equal(applyMode('light', root), 'light');
+  assert.equal(root.attributes.get('data-mode'), 'light');
+  // Automatic removes the attribute: the media query decides again.
+  assert.equal(applyMode('auto', root), 'auto');
+  assert.equal(root.attributes.has('data-mode'), false);
+  assert.equal(applyMode('nonsense', root), DEFAULT_MODE, 'an unknown mode falls back to automatic');
+});
+
+test('the mode is kept in this browser, next to the palette', () => {
+  const storage = fakeStorage();
+  assert.equal(loadMode(storage), DEFAULT_MODE);
+  saveMode('dark', storage);
+  assert.equal(loadMode(storage), 'dark');
+  rememberModeAndApply('light', storage);
+  assert.equal(loadMode(storage), 'light');
+  assert.equal(MODE_KEY, 'eloSearchMode');
+  // The palette is a different choice and must not be touched by the mode.
+  saveTheme('ocean', storage);
+  saveMode('dark', storage);
+  assert.equal(loadTheme(storage), 'ocean');
+  assert.equal(loadMode(storage), 'dark');
 });

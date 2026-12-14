@@ -1,5 +1,10 @@
-:root { --brand: #ee7203; --brand-2: #f79a2b; --brand-3: #e2475f; --orange: var(--brand); --bg: #f3f4f8; --card: #fff; --text: #1f2430; --muted: #69718a; --line: #e4e6ef; --shadow: 0 6px 24px rgba(31,36,48,.07); }
-  @media (prefers-color-scheme: dark) { :root { --bg: #14161c; --card: #1d2029; --text: #eceef4; --muted: #9aa1b8; --line: #2e3342; --shadow: 0 6px 24px rgba(0,0,0,.35); } }
+:root { --brand: #ee7203; --brand-2: #f79a2b; --brand-3: #e2475f; --orange: var(--brand); --bg: #f3f4f8; --card: #fff; --text: #1f2430; --muted: #69718a; --line: #e4e6ef; --shadow: 0 6px 24px rgba(31,36,48,.07); color-scheme: light; }
+  /* Dark: chosen with data-mode="dark", or by the system when the page is on automatic. */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-mode="light"]) { --bg: #14161c; --card: #1d2029; --text: #eceef4; --muted: #9aa1b8; --line: #2e3342; --shadow: 0 6px 24px rgba(0,0,0,.35); color-scheme: dark; }
+  }
+  :root[data-mode="dark"] { --bg: #14161c; --card: #1d2029; --text: #eceef4; --muted: #9aa1b8; --line: #2e3342; --shadow: 0 6px 24px rgba(0,0,0,.35); color-scheme: dark; }
+  :root[data-mode="light"] { color-scheme: light; }
   body { margin: 0; font: 15px/1.55 ui-rounded, "SF Pro Rounded", "Nunito", "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
   header { background: linear-gradient(115deg, var(--brand), var(--brand-2) 55%, var(--brand-3)); color: #fff; padding: 22px 28px; display: flex; gap: 20px; align-items: baseline; flex-wrap: wrap; }
   header h1 { margin: 0; font-size: 24px; letter-spacing: -.3px; } header a { color: #fff; font-weight: 600; margin-left: auto; }
@@ -50,6 +55,7 @@
   .t-key { color: #a44fd8; font-weight: 700; } .t-attr { color: #3566e0; } .t-tag { color: #d9467a; }
 .themes { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .theme { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; cursor: pointer; background: var(--card); color: var(--text); font-weight: 600; }
+  #mode-list button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
 .theme[aria-pressed="true"] { border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 25%, transparent); }
 .theme .swatch { width: 46px; height: 26px; border-radius: 8px; flex: none; }
   #player-body audio, #player-body video { width: 100%; border-radius: 14px; background: #000; margin-top: 10px; }

@@ -16,7 +16,8 @@
 </header>
 <dialog id="theme-dialog">
   <div class="row"><h2 style="margin:0;flex:1">Colors (light mode)</h2><button id="theme-close">Close</button></div>
-  <p class="muted">The palette is kept in this browser and shared with the search page.</p>
+  <div class="row" style="margin-bottom:10px"><span class="muted">Mode:</span><span id="mode-list" class="row"></span></div>
+  <p class="muted">Both choices are kept in this browser and shared with the search page.</p>
   <div id="theme-list" class="themes"></div>
 </dialog>
 <main>
@@ -61,7 +62,7 @@
     saveClients, saveSqlServer,
   } from './src/clients.js';
   import { loadSources } from './src/store.js';
-  import { THEMES, applyTheme, loadTheme, rememberAndApply } from './src/theme.js';
+  import { MODES, THEMES, applyMode, applyTheme, loadMode, loadTheme, rememberAndApply, rememberModeAndApply } from './src/theme.js';
 
   const $ = (id) => document.getElementById(id);
   const list = () => loadClients();
@@ -197,9 +198,23 @@
     }));
   }
 
+  function renderModes() {
+    const current = loadMode();
+    document.getElementById('mode-list').replaceChildren(...MODES.map((mode) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = mode.label;
+      button.setAttribute('aria-pressed', String(mode.id === current));
+      button.onclick = () => { rememberModeAndApply(mode.id); renderModes(); };
+      return button;
+    }));
+  }
+
   applyTheme(loadTheme());
+  applyMode(loadMode());
   renderThemes();
-  document.getElementById('settings-theme').onclick = () => { renderThemes(); document.getElementById('theme-dialog').showModal(); };
+  renderModes();
+  document.getElementById('settings-theme').onclick = () => { renderThemes(); renderModes(); document.getElementById('theme-dialog').showModal(); };
   document.getElementById('theme-close').onclick = () => document.getElementById('theme-dialog').close();
 
   fillPresets();

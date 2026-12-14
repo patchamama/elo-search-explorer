@@ -29,6 +29,7 @@ The one difference nobody can remove: that explorer starts with a source called 
 - **Test documents.** The sample files are filed into `ELO Explorer samples` through the Indexserver (`createSord`, `createDoc`, `checkinDocBegin`, upload, `checkinDocEnd`), and the page says which ones are missing. Own files can be filed the same way.
 - **Per-source state.** Answers, refused (with the endpoint's message) or unreachable (network or CORS). One source failing never hides another.
 - **It remembers.** Sources and the recent queries are kept in this browser (`localStorage`, the same `eloSearchHistory` key the explorer used). The export copies the sources without passwords.
+- **Light, dark or automatic, and six palettes.** The Colors dialog pins the mode (light, dark, or follow the system) and picks the accent palette: ELO orange, ocean blue, forest green, royal violet, graphite, sunset coral. Both choices live in this browser and the Databases page follows them.
 
 ## Quick start
 
@@ -80,7 +81,10 @@ npm start            # static server for the same files GitHub Pages publishes
 
 | Path | What it holds |
 | --- | --- |
-| `index.html`, `styles.css` | the page and its theme (light and dark) |
+| `index.html`, `styles.css` | the page and its theme: light and dark, driven by `data-mode` and the palette variables |
+| `src/theme.js` | the mode (light, dark, automatic) and the palettes, kept in `localStorage` |
+| `src/clients.js` | the web SQL clients of the Databases page and their reachability probe |
+| `src/media.js` | audio and video: extension kinds, listing queries, and the stream read into a Blob for the player |
 | `src/store.js` | sources and history: validation and `localStorage` |
 | `src/elo.js` | ELO Indexserver client: search, object detail, web link |
 | `src/elastic.js` | Elasticsearch client: `_search`, hits, cluster probe |

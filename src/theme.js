@@ -1,6 +1,13 @@
 // The colours of the light theme. The page keeps one palette in this browser and applies it as CSS variables, so the
 // header gradient, the primary buttons, the focus ring and the marks all follow the same choice.
 export const THEME_KEY = 'eloSearchTheme';
+export const MODE_KEY = 'eloSearchMode';
+export const DEFAULT_MODE = 'auto';
+export const MODES = [
+  { id: 'auto', label: 'Automatic (system)' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+];
 export const DEFAULT_THEME = 'elo';
 
 export const THEMES = [
@@ -52,4 +59,35 @@ export function applyTheme(id, root = globalThis.document?.documentElement) {
 export function rememberAndApply(id, storage) {
   saveTheme(id, storage);
   return applyTheme(id);
+}
+
+export const modeOrDefault = (id) => (MODES.some((mode) => mode.id === id) ? id : DEFAULT_MODE);
+
+export function loadMode(storage) {
+  const store = storageOf(storage);
+  try {
+    return modeOrDefault(store?.getItem(MODE_KEY));
+  } catch {
+    return DEFAULT_MODE;
+  }
+}
+
+export function saveMode(id, storage) {
+  const store = storageOf(storage);
+  if (store) store.setItem(MODE_KEY, modeOrDefault(id));
+}
+
+// 'auto' removes the attribute and lets the media query decide; the other two pin it.
+export function applyMode(id, root = globalThis.document?.documentElement) {
+  const mode = modeOrDefault(id);
+  if (root) {
+    if (mode === 'auto') root.removeAttribute('data-mode');
+    else root.setAttribute('data-mode', mode);
+  }
+  return mode;
+}
+
+export function rememberModeAndApply(id, storage) {
+  saveMode(id, storage);
+  return applyMode(id);
 }
