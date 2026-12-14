@@ -15,7 +15,9 @@ Search an ELO Indexserver or an Elasticsearch cluster straight from the browser.
 
 ## What it does
 
-It is the same page as the explorer that ships with the ELO stack installer, with the backend replaced by calls this browser makes itself.
+It is the same page as the **Search explorer** of the ELO stack installer (`explorer/search.html`, served at `http://localhost:5700/search/`): the same stylesheet, the same sections, the same examples and the same labels. The file was compared against the served page to confirm it, and then the labels that had drifted were aligned. The backend is replaced by calls this browser makes itself.
+
+The one difference nobody can remove: that explorer starts with a source called *This installation*, injected by its server. Here the source list starts empty because there is no server to inject anything.
 
 - **One source per ELO installation.** An Indexserver URL with its user and password, and optionally the Elasticsearch URL of its iSearch index with its own credentials. Add as many installations as you need and pick the one in the header.
 - **Search through iSearch.** With an Elasticsearch URL the page sends the same `query_string` request the explorer sent (`stored_fields`, highlights), then reads the entries of the hits with one `terms` filter on `sord_guid` and shows one card per document with its name, highlights, form fields and mask.

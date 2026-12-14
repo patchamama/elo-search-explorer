@@ -14,7 +14,7 @@
   <label>Source <select id="source"></select></label>
   <button id="settings">&#9881; Sources</button>
   <a href="db.html">Databases</a>
-  <a id="swagger" href="#" target="_blank" rel="noopener noreferrer">IX API &rarr;</a>
+  <a id="swagger" href="#" target="_blank" rel="noopener noreferrer">IX API (Swagger) &rarr;</a>
 </header>
 <main>
   <div class="card">
@@ -29,7 +29,7 @@
   <div class="card">
     <h2>2 &middot; Search</h2>
     <form id="form" class="row"><input id="q" placeholder="Words, &quot;a phrase&quot;, or FIELD:value (query string syntax)" autofocus><button class="primary">Search</button></form>
-    <p class="muted" id="search-hint">Searches the iSearch index of the source (names, document content and form fields). Without an Elasticsearch URL it uses the Index Server instead.</p>
+    <p class="muted" id="search-hint">Searches ELO's iSearch index: names, document content (OCR / full text) and form fields. Test tool: it ignores ELO permissions. <span id="engine-hint"></span></p>
     <details id="history" hidden><summary></summary><div class="row"></div></details>
     <div id="examples" class="groups"></div>
   </div>

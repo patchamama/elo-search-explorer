@@ -62,13 +62,16 @@ function fillSources() {
   }));
   $('swagger').href = source() ? `${eloBase(source().url)}/rest/IXServicePortIF` : '#';
   $('request-card').hidden = !source()?.esUrl;
-  if (source()?.esUrl) showRequest();
+  showRequest();
 }
 
 // A body the page shows in the editable box, exactly what a search sends.
 function showRequest() {
-  if (!source()?.esUrl) return;
   $('body').value = JSON.stringify(requestBody(state.lastQuery || 'Computerblitz'), null, 2);
+  const current = source();
+  $('engine-hint').textContent = current && !current.esUrl
+    ? 'This source has no Elasticsearch URL: the search runs through the Index Server (findDirect): words and elo_ext:pdf.'
+    : '';
 }
 
 async function describe(index) {
