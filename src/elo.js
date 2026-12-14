@@ -92,8 +92,11 @@ export async function readElo(source, guid, fetchImpl) {
   }
   const sord = info?.sord ?? {};
   const fields = Object.fromEntries((sord.objKeys ?? []).filter((key) => key.data?.length).map((key) => [key.name, key.data.join(' | ')]));
-  const ext = String(info?.document?.docs?.[0]?.ext ?? '').toLowerCase();
-  return { id: sord.guid ?? id, name: sord.name ?? '', mask: sord.maskName ?? '', ext, path: pathOf(sord), webUrl: webLink(source.url, sord.guid ?? id), fields };
+  const doc = info?.document?.docs?.[0] ?? {};
+  const ext = String(doc.ext ?? '').toLowerCase();
+  // The Indexserver hands out the stream of the document: the page can read the bytes itself for an audio or video.
+  const streamUrl = doc.url ?? '';
+  return { id: sord.guid ?? id, name: sord.name ?? '', mask: sord.maskName ?? '', ext, streamUrl, path: pathOf(sord), webUrl: webLink(source.url, sord.guid ?? id), fields };
 }
 
 // The Indexserver hands out an upload URL for each document; the page posts the bytes there and nowhere else.

@@ -24,7 +24,8 @@ The one difference nobody can remove: that explorer starts with a source called 
 - **Search through the Indexserver.** Without an Elasticsearch URL the page calls `findFirstSords` with `findDirect` (name, full text, memo and index): words and `elo_ext:pdf`, not the whole query syntax.
 - **Everything the page shows, it reads itself.** The details of a card come from `checkoutDoc`, falling back to `checkoutSord`: mask, path, index fields and the link to the ELO web client.
 - **Editable request and index fields.** The Elasticsearch body is shown and can be edited and run as written; **List index fields** reads the mapping and prints `field (type)`.
-- **The same examples.** Document types, the sample documents, phrases, patterns and ELO fields, folded in groups.
+- **The same examples.** Document types, the sample documents, phrases, patterns, audio and video, and ELO fields, folded in groups.
+- **Audio and video.** Two buttons list only audio or only video (`elo_ext:(mp3 OR wav OR ...)`). When the Indexserver hands out the stream of a document, the card grows a player: the page reads the bytes with the source's credentials, turns them into a Blob URL and hands them to the browser's own `<audio>` or `<video>`. The credentials never reach the player and the Blob URL is released when the dialog closes.
 - **Test documents.** The sample files are filed into `ELO Explorer samples` through the Indexserver (`createSord`, `createDoc`, `checkinDocBegin`, upload, `checkinDocEnd`), and the page says which ones are missing. Own files can be filed the same way.
 - **Per-source state.** Answers, refused (with the endpoint's message) or unreachable (network or CORS). One source failing never hides another.
 - **It remembers.** Sources and the recent queries are kept in this browser (`localStorage`, the same `eloSearchHistory` key the explorer used). The export copies the sources without passwords.
@@ -66,7 +67,7 @@ The status of each source tells the two failure modes apart: `no answer: network
 
 ## What it does not do (and the explorer with a backend does)
 
-- **No document preview or download.** The explorer serves the file through its backend (`/api/file`). Here the card offers the ELO web client and the `elodms:` link instead.
+- **No document preview or download of arbitrary files.** The explorer serves the file through its backend (`/api/file`). Here only audio and video are read, using the stream URL the Indexserver returns; everything else offers the ELO web client and the `elodms:` link.
 - **No SQL page.** `db.html` explains why and opens a web SQL client, because a browser cannot speak TDS or the PostgreSQL protocol.
 - **No server-side session.** The sources live in each browser: nobody shares them, and nothing is kept on a server.
 

@@ -19,10 +19,14 @@ export function mark(text, words) {
     return String(text).split(pattern).map((part, i) => (i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))).join('');
   }
 
-  const KINDS = { pdf: 'pdf', png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', svg: 'image', webp: 'image', html: 'html', htm: 'html',
+  const KINDS = { mp3: 'audio', wav: 'audio', ogg: 'audio', oga: 'audio', m4a: 'audio', aac: 'audio', flac: 'audio', opus: 'audio', wma: 'audio',
+    mp4: 'video', webm: 'video', mov: 'video', mkv: 'video', avi: 'video', m4v: 'video', ogv: 'video', wmv: 'video', mpg: 'video', mpeg: 'video',
+    pdf: 'pdf', png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', svg: 'image', webp: 'image', html: 'html', htm: 'html',
     txt: 'text', csv: 'text', md: 'text', eml: 'text', log: 'text', json: 'text', xml: 'text', css: 'text', js: 'text', docx: 'office', xlsx: 'office', pptx: 'office' };
 export const kind = ext => KINDS[String(ext || '').toLowerCase()] || 'other';
-  const ICONS = { pdf: '\u{1F4D5}', png: '\u{1F5BC}\uFE0F', jpg: '\u{1F5BC}\uFE0F', jpeg: '\u{1F5BC}\uFE0F', gif: '\u{1F5BC}\uFE0F', svg: '\u{1F5BC}\uFE0F', webp: '\u{1F5BC}\uFE0F',
+  const ICONS = { mp3: '\u{1F3B5}', wav: '\u{1F3B5}', ogg: '\u{1F3B5}', oga: '\u{1F3B5}', m4a: '\u{1F3B5}', aac: '\u{1F3B5}', flac: '\u{1F3B5}', opus: '\u{1F3B5}', wma: '\u{1F3B5}',
+    mp4: '\u{1F3AC}', webm: '\u{1F3AC}', mov: '\u{1F3AC}', mkv: '\u{1F3AC}', avi: '\u{1F3AC}', m4v: '\u{1F3AC}', ogv: '\u{1F3AC}', wmv: '\u{1F3AC}', mpg: '\u{1F3AC}', mpeg: '\u{1F3AC}',
+    pdf: '\u{1F4D5}', png: '\u{1F5BC}\uFE0F', jpg: '\u{1F5BC}\uFE0F', jpeg: '\u{1F5BC}\uFE0F', gif: '\u{1F5BC}\uFE0F', svg: '\u{1F5BC}\uFE0F', webp: '\u{1F5BC}\uFE0F',
     xml: '\u{1F9FE}', json: '\u{1F9E9}', js: '\u{1F4DC}', css: '\u{1F3A8}', html: '\u{1F310}', eml: '\u{2709}\uFE0F', csv: '\u{1F4CA}', xlsx: '\u{1F4CA}', xls: '\u{1F4CA}',
     doc: '\u{1F4D8}', docx: '\u{1F4D8}', txt: '\u{1F4C4}', zip: '\u{1F5DC}\uFE0F' };
 export const icon = ext => ICONS[String(ext || '').toLowerCase()] || '\u{1F4C1}';

@@ -6,6 +6,7 @@ import { describeState, indexFields, readObject, runSearch, searchOne, testSourc
 import { eloBase, ixClient, webLink } from './elo.js';
 import { requestBody, runBody } from './elastic.js';
 import { THEMES, applyTheme, loadTheme, rememberAndApply } from './theme.js';
+import { kindOf, mediaQuery, mediaSource, playable } from './media.js';
 import { esc, icon, mark, terms } from './view.js';
 import * as Samples from './samples.js';
 
@@ -21,6 +22,7 @@ const EXAMPLES = [
     ['Either word', 'invoice OR Rechnung'], ['One without the other', 'Computerblitz NOT Gutschrift'], ['More weight for one word', 'contract^3 Nimbus']]],
   ['#1f9d6b', 'Patterns', [['Words that start with\u2026', 'Rech*'], ['One unknown letter', 'Keller OR Ke?ler'], ['Spelling mistake allowed', 'Computerblits~1'],
     ['Regular expression (order number)', 'summary_none:/[0-9]{4}/'], ['Range of names', 'title_none:[a TO c]'], ['Has a form field', '_exists_:LINE_ACCOUNTING_NUMBER']]],
+  ['#0aa2c0', 'Audio and video', [['Every audio file', mediaQuery('audio')], ['Every video', mediaQuery('video')], ['Audio with a name about a call', 'title_none:call* AND elo_ext:(mp3 OR wav OR ogg)']]],
   ['#8b4fd6', 'ELO fields (form fields need documents with that form)', [['Only document content', 'summary_none:IBAN'], ['Only names', 'title_none:contract*'], ['Documents of one form', 'sord_maskName:Beleg'],
     ['Invoice number (code)', 'LINE_ACCOUNTING_NUMBER:CB-2026*'], ['Form field by value', 'LINE_DX_STATUS:Done'], ['Filed in the last day', 'sord_tstamp:[now-1d TO *]']]],
 ];
@@ -86,6 +88,19 @@ async function describe(index) {
     card.querySelector('.path').textContent = item.object.path || '(repository root)';
     card.querySelector('.mask').textContent = `Mask: ${item.object.mask || '(none)'}`;
     card.querySelector('.ext').textContent = item.ext;
+    const iconNode = card.querySelector('.icon');
+    if (iconNode) iconNode.innerHTML = `<span>${iconFor(item.ext)}</span>`;
+    // A document that the Indexserver hands out as a stream can be played here.
+    if (playable(item.object)) {
+      const actions = card.querySelector('.actions');
+      if (actions && !actions.querySelector('[data-do="play"]')) {
+        const play = document.createElement('button');
+        play.className = 'primary';
+        play.dataset.do = 'play';
+        play.textContent = item.object.kind === 'video' || kindOf(item.object.ext) === 'video' ? 'Play video' : 'Play audio';
+        actions.prepend(play);
+      }
+    }
   } catch (error) {
     if (card) card.querySelector('.path').textContent = error.message;
   }
@@ -101,9 +116,13 @@ function factsOf(item) {
   return lines.length || marks ? `<dl class="facts">${lines.join('')}${marks}</dl>` : '';
 }
 
+// The icon of a card as the file extension says: the same table the rest of the page uses.
+const iconFor = (ext) => icon(ext);
+
 function renderResults(results) {
   const out = $('out');
   const blocks = [];
+  const pending = [];
   for (const result of results) {
     if (result.state !== 'ok') {
       blocks.push(`<div class="card"><b>${esc(result.source.name)}</b>: <span class="bad">${esc(describeState(result.state))}</span><p class="muted">${esc(result.error)}</p></div>`);
@@ -128,9 +147,11 @@ function renderResults(results) {
         </div></article>`;
     }).join('');
     blocks.push(`<p class="muted">${result.source.name}: ${result.documents.length} documents in ${result.took} ms (${result.engine === 'elasticsearch' ? 'iSearch' : 'Index Server'})</p>${cards}`);
-    result.documents.forEach((_, offset) => { void describe(start + offset); });
+    pending.push(...result.documents.map((_, offset) => start + offset));
   }
   out.innerHTML = blocks.join('') || '<div class="card muted">Nothing found.</div>';
+  // The cards have to exist before their details (mask, path, stream) are asked for.
+  for (const index of pending) void describe(index);
 }
 
 async function search(query) {
@@ -239,6 +260,7 @@ $('source').onchange = () => {
 $('settings').onclick = () => { fillSources(); $('sources').showModal(); };
 $('sources-close').onclick = () => $('sources').close();
 $('details-close').onclick = () => $('details').close();
+$('player-close').onclick = () => $('player').close();
 $('community').onclick = () => {
   const form = $('source-add');
   form.name.value = 'ELO Community';
@@ -338,7 +360,9 @@ $('out').onclick = async (event) => {
   const action = event.target.closest('[data-do]')?.dataset.do;
   const card = event.target.closest('.hit');
   const item = card ? state.shown[card.dataset.i] : null;
-  if (action !== 'details' || !item) return;
+  if (!item) return;
+  if (action === 'play') { void play(item); return; }
+  if (action !== 'details') return;
   const object = item.object ?? await readObject(source(), item.guid).catch((error) => ({ error: error.message }));
   $('details-title').textContent = item.name;
   $('details-path').textContent = object.error ? object.error : object.path || '(repository root)';
@@ -346,6 +370,38 @@ $('out').onclick = async (event) => {
   $('details-body').innerHTML = object.error ? '' : `<dl class="facts"><dt>Mask</dt><dd>${esc(object.mask || '(none)')}</dd><dt>GUID</dt><dd>${esc(object.id)}</dd></dl><pre>${esc(rows)}</pre>`;
   $('details').showModal();
 };
+// ---- Audio and video
+async function play(entry) {
+  const current = source();
+  $('player-title').textContent = entry.name || entry.guid;
+  $('player-path').textContent = entry.object?.path ?? '';
+  $('player-body').replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'Reading the stream from the Indexserver...' }));
+  $('player').showModal();
+  try {
+    if (!entry.object) entry.object = await readObject(current, entry.guid);
+    const media = await mediaSource(current, entry.object);
+    const element = document.createElement(media.kind === 'video' ? 'video' : 'audio');
+    element.controls = true;
+    element.autoplay = true;
+    element.src = media.url;
+    element.onloadedmetadata = () => {
+      // A fraction of a second is still a length: round to one decimal below a minute.
+      const seconds = Number.isFinite(element.duration)
+        ? (element.duration < 60 ? `${element.duration.toFixed(1)} s` : `${Math.round(element.duration / 60)} min`)
+        : 'unknown length';
+      $('player-path').textContent = [entry.object.path, media.type, `${Math.max(1, Math.round(media.size / 1024))} KB`, seconds].filter(Boolean).join(' \u00b7 ');
+    };
+    element.onerror = () => $('player-body').append(Object.assign(document.createElement('p'), { className: 'bad', textContent: 'The browser cannot play this format.' }));
+    $('player-body').replaceChildren(element);
+    $('player').addEventListener('close', () => URL.revokeObjectURL(media.url), { once: true });
+  } catch (error) {
+    $('player-body').replaceChildren(Object.assign(document.createElement('p'), { className: 'bad', textContent: error.message }));
+  }
+}
+
+$('list-audio').onclick = () => { void search(mediaQuery('audio')); };
+$('list-video').onclick = () => { void search(mediaQuery('video')); };
+
 $('add-samples').onclick = () => fileAll(Samples.SAMPLES.filter((sample) => missing.includes(sample.name)));
 $('all-samples').onclick = () => {
   if (!source()) return;

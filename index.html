@@ -35,6 +35,11 @@
     <h2>2 &middot; Search</h2>
     <form id="form" class="row"><input id="q" placeholder="Words, &quot;a phrase&quot;, or FIELD:value (query string syntax)" autofocus><button class="primary">Search</button></form>
     <p class="muted" id="search-hint">Searches ELO's iSearch index: names, document content (OCR / full text) and form fields. Test tool: it ignores ELO permissions. <span id="engine-hint"></span></p>
+    <div class="row" id="media-filters" style="margin-top:10px">
+      <span class="muted">List only:</span>
+      <button type="button" id="list-audio">Audio</button>
+      <button type="button" id="list-video">Video</button>
+    </div>
     <details id="history" hidden><summary></summary><div class="row"></div></details>
     <div id="examples" class="groups"></div>
   </div>
@@ -50,6 +55,12 @@
   <div class="row"><h2 id="details-title" style="margin:0;flex:1"></h2><button id="details-close">Close</button></div>
   <div class="path" id="details-path"></div>
   <div id="details-body"></div>
+</dialog>
+
+<dialog id="player">
+  <div class="row"><h2 id="player-title" style="margin:0;flex:1"></h2><button id="player-close">Close</button></div>
+  <div class="path" id="player-path"></div>
+  <div id="player-body"></div>
 </dialog>
 
 <dialog id="theme-dialog">
